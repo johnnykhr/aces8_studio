@@ -1,0 +1,302 @@
+import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
+import { get, head } from "@vercel/blob";
+import { generateClientTokenFromReadWriteToken } from "@vercel/blob/client";
+import { z } from "zod";
+import { query as q } from "../../../lib/database";
+import {
+  derive,
+  hash,
+  secret,
+  matches,
+  session,
+  update,
+} from "../../../lib/auth";
+import { records, title } from "../../../lib/model";
+export const dynamic = "force-dynamic";
+const json = (data: unknown, status = 200) =>
+  NextResponse.json(data, {
+    status,
+    headers: { "Cache-Control": "private, no-store" },
+  });
+const fail = (error: string, n = 400) => json({ error }, n);
+const cookie = "studio_session";
+const email = z.email().max(254).toLowerCase(),
+  password = z.string().min(12).max(200);
+const folder = z
+  .string()
+  .max(150)
+  .regex(/^[\p{L}\p{N} _\-/]+$/u);
+const types = [
+  "video/mp4",
+  "video/quicktime",
+  "video/webm",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+  "audio/mpeg",
+];
+const limit = 512 * 1024 * 1024;
+async function route(req: NextRequest) {
+  try {
+    const path = req.nextUrl.pathname.slice(5),
+      write = req.method === "POST";
+    if (
+      write &&
+      (req.headers.get("origin") !== req.nextUrl.origin ||
+        !req.headers.get("content-type")?.startsWith("application/json"))
+    )
+      return fail("Invalid request origin", 403);
+    if (!process.env.DATABASE_URL)
+      return fail(
+        "Workspace offline. Connect Postgres in Vercel and redeploy.",
+        503,
+      );
+    const token = req.cookies.get(cookie)?.value || "";
+    const b = write ? await req.json() : {};
+    if (write && path === "logout") {
+      await q("DELETE FROM studio_sessions WHERE token=$1", [hash(token)]);
+      const r = json({ ok: true });
+      r.cookies.delete(cookie);
+      return r;
+    }
+    if (write && ["login", "setup", "activate"].includes(path)) {
+      const address = email.parse(b.email),
+        pw = password.parse(b.password);
+      const ip =
+        req.headers.get("x-vercel-forwarded-for") ||
+        req.headers.get("x-real-ip") ||
+        "local";
+      for (const value of [ip, address]) {
+        const count = (
+          await q(
+            `INSERT INTO studio_rate VALUES($1,1,now()+interval '10 minutes') ON CONFLICT(bucket) DO UPDATE SET count=CASE WHEN studio_rate.until_time<now() THEN 1 ELSE studio_rate.count+1 END,until_time=CASE WHEN studio_rate.until_time<now() THEN now()+interval '10 minutes' ELSE studio_rate.until_time END RETURNING count`,
+            [hash(value + path)],
+          )
+        ).rows[0].count;
+        if (count > (value === ip ? 60 : 10))
+          return fail("Too many attempts. Try again in ten minutes.", 429);
+      }
+      let id: string | undefined;
+      if (path === "setup") {
+        const key = process.env.STUDIO_SETUP_KEY;
+        if (!key || key.length < 32 || b.code !== key)
+          return fail("Invalid setup key", 403);
+        id = (
+          await q(
+            `INSERT INTO studio_users(id,email,name,role,pass) VALUES('owner',$1,$2,'admin',$3) ON CONFLICT DO NOTHING RETURNING id`,
+            [address, title.parse(b.name), await derive(pw)],
+          )
+        ).rows[0]?.id;
+      } else if (path === "activate") {
+        id = (
+          await q(
+            "UPDATE studio_users SET pass=$1,invite=null,deadline=null WHERE email=$2 AND invite=$3 AND deadline>now() AND active RETURNING id",
+            [await derive(pw), address, hash(z.string().min(32).parse(b.code))],
+          )
+        ).rows[0]?.id;
+      } else {
+        const u = (
+          await q(
+            "SELECT id,pass FROM studio_users WHERE email=$1 AND active",
+            [address],
+          )
+        ).rows[0];
+        if (await matches(pw, u?.pass)) id = u.id;
+      }
+      if (!id) return fail("Check your credentials or invitation.", 401);
+      const s = secret();
+      await q(
+        `INSERT INTO studio_sessions VALUES($1,$2,now()+interval '12 hours')`,
+        [hash(s), id],
+      );
+      const r = json({ ok: true });
+      r.cookies.set(cookie, s, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        path: "/",
+        maxAge: 43200,
+      });
+      return r;
+    }
+    const user = await session(q, token);
+    if (!user) return fail("Sign in to continue.", 401);
+    const event = (msg: string) =>
+      q("INSERT INTO studio_events(person,message) VALUES($1,$2)", [
+        user.name,
+        msg,
+      ]);
+    if (!write && path === "workspace") {
+      const [board, team, files, log] = await Promise.all([
+        q("SELECT * FROM studio_board WHERE id=1"),
+        q("SELECT id,email,name,role,active FROM studio_users ORDER BY name"),
+        q(
+          "SELECT id,name,folder,bytes FROM studio_files WHERE ready ORDER BY folder,name",
+        ),
+        q("SELECT * FROM studio_events ORDER BY id DESC LIMIT 150"),
+      ]);
+      return json({
+        ...board.rows[0].content,
+        version: board.rows[0].version,
+        user,
+        team: team.rows,
+        files: files.rows,
+        storage: !!process.env.BLOB_READ_WRITE_TOKEN,
+        log: log.rows.map(
+          (l) =>
+            new Date(l.created).toLocaleString("en-MY", {
+              timeZone: "Asia/Kuching",
+            }) +
+            " · " +
+            l.person +
+            " · " +
+            l.message,
+        ),
+      });
+    }
+    if (!write && path.startsWith("download/")) {
+      const file = (
+        await q("SELECT path,name FROM studio_files WHERE id=$1 AND ready", [
+          path.slice(9),
+        ])
+      ).rows[0];
+      if (!file) return fail("File missing", 404);
+      const blob = await get(file.path, { access: "private" });
+      if (!blob?.stream) return fail("File unavailable", 404);
+      return new Response(blob.stream, {
+        headers: {
+          "Cache-Control": "private, no-store",
+          "Content-Type": "application/octet-stream",
+          "Content-Disposition":
+            "attachment; filename*=UTF-8''" + encodeURIComponent(file.name),
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+    if (!write || user.role === "viewer") return fail("Read-only access", 403);
+    if (path === "invite" || path === "disable") {
+      if (user.role !== "admin") return fail("Administrator required", 403);
+      const address = email.parse(b.email);
+      if (path === "disable") {
+        await q(
+          "UPDATE studio_users SET active=false,invite=null WHERE email=$1 AND role!='admin'",
+          [address],
+        );
+        await q(
+          "DELETE FROM studio_sessions WHERE person IN (SELECT id FROM studio_users WHERE NOT active)",
+        );
+        await event("Disabled " + address);
+        return json({ ok: true });
+      }
+      const code = secret();
+      const changed = await q(
+        `INSERT INTO studio_users(id,email,name,role,invite,deadline) VALUES($1,$2,$3,$4,$5,now()+interval '24 hours') ON CONFLICT(email) DO UPDATE SET name=excluded.name,role=excluded.role,invite=excluded.invite,deadline=excluded.deadline,active=true,pass=null WHERE studio_users.role!='admin' AND (NOT studio_users.active OR studio_users.pass IS NULL) RETURNING id`,
+        [
+          randomUUID(),
+          address,
+          title.parse(b.name),
+          z.enum(["manager", "viewer"]).parse(b.role),
+          hash(code),
+        ],
+      );
+      if (!changed.rows.length)
+        return fail("This member already has access.", 409);
+      await event("Invited " + address);
+      return json({ code });
+    }
+    if (path === "workspace") {
+      const content = records.parse(b);
+      if (JSON.stringify(content).length > 2000000)
+        return fail("Workspace is too large. Export a backup.");
+      const version = await update(
+        q,
+        z.number().int().parse(b.version),
+        content,
+      );
+      if (!version)
+        return fail(
+          "Another member saved first. Review the latest changes and retry.",
+          409,
+        );
+      await event(title.parse(b.message));
+      return json({ version });
+    }
+    if (path === "upload") {
+      if (!process.env.BLOB_READ_WRITE_TOKEN)
+        return fail("Connect a private Blob store first.");
+      const id = randomUUID(),
+        pathname =
+          "studio/" +
+          id +
+          "." +
+          z
+            .enum([
+              "mp4",
+              "mov",
+              "webm",
+              "jpg",
+              "jpeg",
+              "png",
+              "webp",
+              "pdf",
+              "mp3",
+            ])
+            .parse(b.ext);
+      const clientToken = await generateClientTokenFromReadWriteToken({
+        pathname,
+        allowedContentTypes: types,
+        maximumSizeInBytes: limit,
+        validUntil: Date.now() + 3600000,
+        addRandomSuffix: false,
+        allowOverwrite: false,
+      });
+      await q(
+        "INSERT INTO studio_files(id,person,path,name,folder) VALUES($1,$2,$3,$4,$5)",
+        [id, user.id, pathname, title.parse(b.name), folder.parse(b.folder)],
+      );
+      return json({ id, pathname, clientToken });
+    }
+    if (path === "complete") {
+      const f = (
+        await q(
+          "SELECT * FROM studio_files WHERE id=$1 AND person=$2 AND NOT ready",
+          [b.id, user.id],
+        )
+      ).rows[0];
+      if (!f) return fail("Unknown upload");
+      const info = await head(f.path);
+      if (
+        !info.url.includes(".private.blob.vercel-storage.com/") ||
+        info.size > limit
+      )
+        return fail("Check private storage settings.");
+      await q("UPDATE studio_files SET ready=true,bytes=$1 WHERE id=$2", [
+        info.size,
+        f.id,
+      ]);
+      await event("Uploaded " + f.name);
+      return json({ ok: true });
+    }
+    if (path === "move") {
+      await q(
+        "UPDATE studio_files SET folder=$1,name=$2 WHERE id=$3 AND ready",
+        [folder.parse(b.folder), title.parse(b.name), b.id],
+      );
+      await event("Organized file");
+      return json({ ok: true });
+    }
+    return fail("Unknown route", 404);
+  } catch (e) {
+    if (e instanceof z.ZodError)
+      return fail(
+        "Check " + e.issues[0].path.join(".") + " " + e.issues[0].message,
+      );
+    return fail(
+      "Service unavailable. Check database and storage settings.",
+      503,
+    );
+  }
+}
+export { route as GET, route as POST };

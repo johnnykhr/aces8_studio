@@ -1,0 +1,484 @@
+"use client";
+import { useEffect, useState, useRef } from "react";
+import { motion, MotionConfig } from "motion/react";
+import {
+  LayoutDashboard,
+  CalendarDays,
+  Clapperboard,
+  FolderOpen,
+  Megaphone,
+  ListChecks,
+  ChartColumn,
+  History,
+  Users,
+  Settings,
+  PanelLeft,
+  LogOut,
+  Plus,
+  Menu,
+  RefreshCw,
+} from "lucide-react";
+import { channels, Data, Post, records } from "../lib/model";
+import { api } from "../lib/client";
+import { Files, Login, Team } from "../components/Access";
+import { Board, today } from "../components/Board";
+import { Editor } from "../components/Post";
+const pages = [
+  "Overview",
+  "Calendar",
+  "Content",
+  "Media library",
+  "Campaigns",
+  "Tasks",
+  "Analytics",
+  "Activity",
+  "Team",
+  "Settings",
+];
+const icons = [
+  LayoutDashboard,
+  CalendarDays,
+  Clapperboard,
+  FolderOpen,
+  Megaphone,
+  ListChecks,
+  ChartColumn,
+  History,
+  Users,
+  Settings,
+];
+const steps = [
+  [
+    "Overview",
+    "Check the next seven days or switch to recorded views. Select a status card to filter posts.",
+  ],
+  [
+    "Content",
+    "Choose New post, set channels and captions, then save a draft. Managers and the owner can edit. Viewers have read-only access.",
+  ],
+  [
+    "Media library",
+    "Upload to a folder such as Marketing/Reels. Choose that file in Shared media when editing a post, or paste a Drive link.",
+  ],
+  [
+    "Campaigns",
+    "Use a consistent campaign name across posts to group them here.",
+  ],
+  [
+    "Tasks",
+    "Enter a task, choose its assignee and select Add task. Tick the box when done.",
+  ],
+  [
+    "Content",
+    "Change a draft to In review. An editor can open it and approve it. This does not publish the post.",
+  ],
+  [
+    "Calendar",
+    "Select a day to plan a post in Malaysia time. Copy the caption and schedule in Meta Business Suite or YouTube Studio before marking Scheduled.",
+  ],
+  [
+    "Analytics",
+    "Mark a live post Published and add the published link. Open it here to enter performance snapshots.",
+  ],
+  [
+    "Team",
+    "The owner can issue one-time invitation codes and disable access. Share codes privately. Team members choose Use invitation at sign-in.",
+  ],
+  [
+    "Settings",
+    "Export a backup of posts and tasks or import an earlier Studio backup into an empty board. Media files stay in private storage.",
+  ],
+];
+export default function Studio() {
+  const [data, set] = useState<Data>(),
+    [msg, say] = useState(""),
+    [loading, wait] = useState(true),
+    [busy, lock] = useState(false);
+  const [page, select] = useState("Overview"),
+    [fold, collapse] = useState(false),
+    [mobile, toggle] = useState(false),
+    [filter, filterBy] = useState(""),
+    [current, edit] = useState<Post>(),
+    [step, tour] = useState(-1),
+    [welcome, show] = useState(false);
+  const ref = useRef<HTMLDialogElement>(null),
+    origin = useRef("Overview");
+  async function reload() {
+    try {
+      const d = await api("workspace");
+      set(d);
+      say("");
+    } catch (err) {
+      set(undefined);
+      const m = (err as Error).message;
+      say(m.startsWith("Sign in") ? "" : m);
+    } finally {
+      wait(false);
+    }
+  }
+  useEffect(() => {
+    collapse(localStorage.studioFold === "1");
+    show(!localStorage.studioGuideSeen);
+    reload();
+  }, []);
+  useEffect(() => {
+    if (current || step >= 0) ref.current?.showModal();
+    else ref.current?.close();
+  }, [current, step]);
+  useEffect(() => {
+    if (!data || current || busy || step >= 0) return;
+    const tick = setInterval(() => {
+      if (
+        !document.hidden &&
+        !document.querySelector("input:focus,textarea:focus,select:focus")
+      )
+        api("workspace")
+          .then((d) =>
+            set((old) => (old && old.version <= d.version ? d : old)),
+          )
+          .catch(() => set(undefined));
+    }, 30000);
+    return () => clearInterval(tick);
+  }, [data, current, busy, step]);
+  function go(s: string) {
+    select(s);
+    toggle(false);
+    filterBy("");
+    scrollTo(0, 0);
+  }
+  function guide(i: number) {
+    localStorage.studioGuideSeen = "1";
+    show(false);
+    if (step < 0) origin.current = page;
+    if (i >= steps.length || i < 0) {
+      tour(-1);
+      go(origin.current);
+    } else {
+      tour(i);
+      go(steps[i][0]);
+    }
+  }
+  async function save(d: Data, message: string) {
+    if (busy) return;
+    lock(true);
+    try {
+      await api("workspace", {
+        posts: d.posts,
+        tasks: d.tasks,
+        version: d.version,
+        message,
+      });
+      edit(undefined);
+      await reload();
+    } catch (err) {
+      const m = (err as Error).message;
+      if (m.includes("saved first")) {
+        await reload();
+        edit(undefined);
+      }
+      say(m);
+    } finally {
+      lock(false);
+    }
+  }
+  if (loading) return <div className="login">Opening Studio…</div>;
+  if (!data) return <Login reload={reload} error={msg} />;
+  const d = data,
+    can = d.user.role !== "viewer";
+  function create(date?: string) {
+    edit({
+      id: 0,
+      channels: [...channels],
+      date: date ? date + "T18:00" : "",
+      art: "",
+      title: "",
+      status: "Draft",
+      caption: "",
+      campaign: "",
+      file: "",
+      drive: "",
+      url: "",
+      history: [],
+    });
+  }
+  const error = msg && (
+    <div role="alert">
+      {msg}
+      <button onClick={() => say("")}>×</button>
+    </div>
+  );
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className={fold ? "folded" : ""}>
+        <aside id="nav" className={mobile ? "open" : ""}>
+          <div className="brand">
+            <img
+              className="wideMark"
+              src="/aces8-studio-hrz-icon.webp"
+              alt="ACES8 Studio"
+            />
+            <img
+              className="smallMark"
+              src="/aces8-studio-logo.webp"
+              alt="ACES8 Studio"
+            />
+            <button className="mobile" onClick={() => toggle(false)}>
+              ✕
+            </button>
+          </div>
+          {pages.map((s, i) => {
+            const Icon = icons[i];
+            return (
+              <div key={s}>
+                {[0, 4, 6, 8].includes(i) && (
+                  <small>
+                    {
+                      [
+                        "WORKSPACE",
+                        "",
+                        "",
+                        "",
+                        "PRODUCTION",
+                        "",
+                        "INSIGHTS",
+                        "",
+                        "MANAGEMENT",
+                      ][i]
+                    }
+                  </small>
+                )}
+                <button
+                  title={s}
+                  aria-label={s}
+                  className={page === s ? "active" : ""}
+                  onClick={() => go(s)}
+                >
+                  <Icon />
+                  <span>{s}</span>
+                </button>
+              </div>
+            );
+          })}
+          <button
+            title="Sign out"
+            style={{ marginTop: "auto" }}
+            onClick={async () => {
+              try {
+                await api("logout", {});
+                location.replace("/");
+              } catch {
+                say("Could not sign out. Please retry.");
+              }
+            }}
+          >
+            <LogOut />
+            <span>Sign out</span>
+          </button>
+        </aside>
+        <div id="shade" onClick={() => toggle(false)} />
+        <main>
+          <header>
+            <div className="row">
+              <button
+                className="mobile"
+                aria-label="Open menu"
+                onClick={() => toggle(true)}
+              >
+                <Menu />
+              </button>
+              <button
+                id="fold"
+                aria-label="Toggle sidebar"
+                onClick={() => {
+                  localStorage.studioFold = fold ? "0" : "1";
+                  collapse(!fold);
+                }}
+              >
+                <PanelLeft />
+              </button>
+              <b>{page}</b>
+            </div>
+            <div className="row">
+              <button aria-label="Refresh" onClick={reload}>
+                <RefreshCw />
+              </button>
+              <button id="guide" onClick={() => guide(0)}>
+                Take tour
+              </button>
+              <span className="avatar" title={d.user.email}>
+                {d.user.name.slice(0, 2).toUpperCase()}
+              </span>
+            </div>
+          </header>
+          <motion.div
+            key={page}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="wrap"
+            id="view"
+          >
+            <div className="row between">
+              <div>
+                <h1>
+                  {page === "Overview" ? "Welcome, " + d.user.name : page}
+                </h1>
+                <p>
+                  {today()} · MYT · {d.user.role}
+                </p>
+              </div>
+              {can && (
+                <button className="primary" onClick={() => create()}>
+                  <Plus />
+                  New post
+                </button>
+              )}
+            </div>
+            {welcome && page === "Overview" && (
+              <div className="welcome row between">
+                <b>Get to know your team workspace</b>
+                <button onClick={() => guide(0)}>Start tour →</button>
+                <button
+                  onClick={() => {
+                    show(false);
+                    localStorage.studioGuideSeen = "1";
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+            {!current && error}
+            {page === "Team" ? (
+              <Team data={d} reload={reload} report={say} />
+            ) : page === "Media library" ? (
+              <Files data={d} reload={reload} report={say} />
+            ) : page === "Settings" ? (
+              <section className="box">
+                <h2>Workspace guide</h2>
+                <div id="manual">
+                  {steps.map(([s, v], i) => (
+                    <details key={i}>
+                      <summary>
+                        {i + 1}. {s}
+                      </summary>
+                      <p>{v}</p>
+                    </details>
+                  ))}
+                </div>
+                <button
+                  onClick={() => {
+                    const a = document.createElement("a");
+                    a.href = URL.createObjectURL(
+                      new Blob(
+                        [JSON.stringify({ posts: d.posts, tasks: d.tasks })],
+                        { type: "application/json" },
+                      ),
+                    );
+                    a.download = "Studio-" + today() + ".json";
+                    a.click();
+                    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+                  }}
+                >
+                  Export JSON
+                </button>
+                {d.user.role === "admin" &&
+                  !d.posts.length &&
+                  !d.tasks.length && (
+                    <label>
+                      Import previous Studio backup
+                      <input
+                        type="file"
+                        accept=".json"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          try {
+                            const items = records.parse(
+                              JSON.parse(await f.text()),
+                            );
+                            if (
+                              confirm(
+                                "Import " +
+                                  items.posts.length +
+                                  " posts and " +
+                                  items.tasks.length +
+                                  " tasks into this shared workspace?",
+                              )
+                            )
+                              save({ ...d, ...items }, "Imported backup");
+                          } catch {
+                            say("Invalid backup. Check post dates and links.");
+                          }
+                        }}
+                      />
+                    </label>
+                  )}
+              </section>
+            ) : (
+              <Board
+                data={d}
+                page={page}
+                go={go}
+                open={edit}
+                create={create}
+                save={save}
+                filter={filter}
+                setFilter={filterBy}
+              />
+            )}
+          </motion.div>
+        </main>
+        <dialog
+          ref={ref}
+          id={step >= 0 ? "walk" : "editor"}
+          onCancel={() => (current ? edit(undefined) : guide(-1))}
+        >
+          {current ? (
+            <>
+              {error}
+              <Editor
+                p={current}
+                data={d}
+                busy={busy}
+                close={() => edit(undefined)}
+                save={(p) =>
+                  save(
+                    {
+                      ...d,
+                      posts: p
+                        ? current.id
+                          ? d.posts.map((v) => (v.id === p.id ? p : v))
+                          : [...d.posts, p]
+                        : d.posts.filter((v) => v.id !== current.id),
+                    },
+                    p ? "Saved " + p.title.slice(0, 160) : "Deleted post",
+                  )
+                }
+              />
+            </>
+          ) : (
+            step >= 0 && (
+              <>
+                <small>
+                  {step + 1} of {steps.length}
+                </small>
+                <progress value={step + 1} max={steps.length} />
+                <h2>{steps[step][0]}</h2>
+                <p>{steps[step][1]}</p>
+                <div className="actions">
+                  <button onClick={() => guide(-1)}>Skip tour</button>
+                  {step > 0 && (
+                    <button onClick={() => guide(step - 1)}>Back</button>
+                  )}
+                  <button className="primary" onClick={() => guide(step + 1)}>
+                    {step === steps.length - 1 ? "Finish" : "Next"}
+                  </button>
+                </div>
+              </>
+            )
+          )}
+        </dialog>
+      </div>
+    </MotionConfig>
+  );
+}
