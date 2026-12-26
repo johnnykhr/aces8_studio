@@ -86,9 +86,88 @@ const steps = [
   ],
   [
     "Settings",
-    "Export a backup of posts and tasks or import an earlier Studio backup into an empty board. Media files stay in private storage.",
+    "Edit your username under My profile. Export a backup of posts and tasks or import an earlier Studio backup into an empty board. Media files stay in private storage.",
   ],
 ];
+function Profile({
+  name,
+  email,
+  reload,
+}: {
+  name: string;
+  email: string;
+  reload: () => Promise<void>;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState("");
+  const [issue, setIssue] = useState("");
+  const value = draft ?? name;
+  return (
+    <form
+      className="box profile"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setPending(true);
+        setIssue("");
+        setMessage("");
+        try {
+          await api("profile", { name: value.trim() });
+          await reload();
+          setDraft(null);
+          setMessage("Username saved.");
+        } catch (err) {
+          setIssue((err as Error).message);
+        } finally {
+          setPending(false);
+        }
+      }}
+    >
+      <h2>My profile</h2>
+      <p>
+        You sign in with {email}. Your username appears on the dashboard, team
+        list and assigned tasks.
+      </p>
+      <label>
+        Username
+        <input
+          required
+          maxLength={60}
+          autoComplete="nickname"
+          disabled={pending}
+          value={value}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setMessage("");
+            setIssue("");
+          }}
+        />
+      </label>
+      <div className="actions">
+        <button
+          className="primary"
+          disabled={pending || !value.trim() || value.trim() === name}
+        >
+          {pending ? "Saving…" : "Save username"}
+        </button>
+        {draft !== null && (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => {
+              setDraft(null);
+              setIssue("");
+            }}
+          >
+            Cancel
+          </button>
+        )}
+        {message && <span role="status">{message}</span>}
+      </div>
+      {issue && <p role="alert">{issue}</p>}
+    </form>
+  );
+}
 export default function Studio() {
   const [data, set] = useState<Data>(),
     [msg, say] = useState(""),
@@ -305,9 +384,14 @@ export default function Studio() {
               <button id="guide" onClick={() => guide(0)}>
                 Take tour
               </button>
-              <span className="avatar" title={d.user.email}>
-                {d.user.name.slice(0, 2).toUpperCase()}
-              </span>
+              <button
+                className="avatar"
+                title="My profile"
+                aria-label="My profile"
+                onClick={() => go("Settings")}
+              >
+                {Array.from(d.user.name).slice(0, 2).join("").toUpperCase()}
+              </button>
             </div>
           </header>
           <motion.div
@@ -353,67 +437,78 @@ export default function Studio() {
             ) : page === "Media library" ? (
               <Files data={d} reload={reload} report={say} />
             ) : page === "Settings" ? (
-              <section className="box">
-                <h2>Workspace guide</h2>
-                <div id="manual">
-                  {steps.map(([s, v], i) => (
-                    <details key={i}>
-                      <summary>
-                        {i + 1}. {s}
-                      </summary>
-                      <p>{v}</p>
-                    </details>
-                  ))}
-                </div>
-                <button
-                  onClick={() => {
-                    const a = document.createElement("a");
-                    a.href = URL.createObjectURL(
-                      new Blob(
-                        [JSON.stringify({ posts: d.posts, tasks: d.tasks })],
-                        { type: "application/json" },
-                      ),
-                    );
-                    a.download = "Studio-" + today() + ".json";
-                    a.click();
-                    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-                  }}
-                >
-                  Export JSON
-                </button>
-                {d.user.role === "admin" &&
-                  !d.posts.length &&
-                  !d.tasks.length && (
-                    <label>
-                      Import previous Studio backup
-                      <input
-                        type="file"
-                        accept=".json"
-                        onChange={async (e) => {
-                          const f = e.target.files?.[0];
-                          if (!f) return;
-                          try {
-                            const items = records.parse(
-                              JSON.parse(await f.text()),
-                            );
-                            if (
-                              confirm(
-                                "Import " +
-                                  items.posts.length +
-                                  " posts and " +
-                                  items.tasks.length +
-                                  " tasks into this shared workspace?",
+              <>
+                {" "}
+                <Profile
+                  key={d.user.id}
+                  name={d.user.name}
+                  email={d.user.email}
+                  reload={reload}
+                />
+                <section className="box">
+                  <h2>Workspace guide</h2>
+                  <div id="manual">
+                    {steps.map(([s, v], i) => (
+                      <details key={i}>
+                        <summary>
+                          {i + 1}. {s}
+                        </summary>
+                        <p>{v}</p>
+                      </details>
+                    ))}
+                  </div>
+                  <button
+                    onClick={() => {
+                      const a = document.createElement("a");
+                      a.href = URL.createObjectURL(
+                        new Blob(
+                          [JSON.stringify({ posts: d.posts, tasks: d.tasks })],
+                          { type: "application/json" },
+                        ),
+                      );
+                      a.download = "Studio-" + today() + ".json";
+                      a.click();
+                      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+                    }}
+                  >
+                    Export JSON
+                  </button>
+                  {d.user.role === "admin" &&
+                    !d.posts.length &&
+                    !d.tasks.length && (
+                      <label>
+                        Import previous Studio backup
+                        <input
+                          type="file"
+                          accept=".json"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            try {
+                              const items = records.parse(
+                                JSON.parse(await f.text()),
+                              );
+                              if (
+                                confirm(
+                                  "Import " +
+                                    items.posts.length +
+                                    " posts and " +
+                                    items.tasks.length +
+                                    " tasks into this shared workspace?",
+                                )
                               )
-                            )
-                              save({ ...d, ...items }, "Imported backup");
-                          } catch {
-                            say("Invalid backup. Check post dates and links.");
-                          }
-                        }}
-                      />
-                    </label>
-                  )}
-              </section>
+                                save({ ...d, ...items }, "Imported backup");
+                            } catch {
+                              say(
+                                "Invalid backup. Check post dates and links.",
+                              );
+                            }
+                          }}
+                        />
+                      </label>
+                    )}
+                </section>
+              </>
             ) : (
               <Board
                 data={d}

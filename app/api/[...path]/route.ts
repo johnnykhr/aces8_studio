@@ -128,6 +128,33 @@ async function route(req: NextRequest) {
         user.name,
         msg,
       ]);
+    if (write && path === "profile") {
+      const result = z
+        .object({
+          name: z
+            .string()
+            .trim()
+            .min(1)
+            .max(60)
+            .regex(/^[^\p{Cc}\u202a-\u202e\u2066-\u2069]+$/u),
+        })
+        .strict()
+        .safeParse(b);
+      if (!result.success)
+        return fail("Enter a username of 1 to 60 characters.");
+      const name = result.data.name;
+      if (name !== user.name) {
+        const change = await q(
+          `WITH renamed AS (
+          UPDATE studio_users SET name=$1 WHERE id=$2 AND active RETURNING id
+        ) INSERT INTO studio_events(person,message)
+          SELECT $3,$4 FROM renamed RETURNING id`,
+          [name, user.id, user.name, "Changed username to " + name],
+        );
+        if (!change.rows.length) return fail("Sign in to continue.", 401);
+      }
+      return json({ name });
+    }
     if (!write && path === "workspace") {
       const [board, team, files, log] = await Promise.all([
         q("SELECT * FROM studio_board WHERE id=1"),
