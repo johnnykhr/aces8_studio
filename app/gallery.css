@@ -186,6 +186,10 @@ main:has(.library) {
   display: block;
   min-width: 0;
 }
+.mediaOpen .mediaArt img {
+  height: auto;
+  flex: none;
+}
 .mediaOverlay,
 .mediaDownload {
   position: absolute;
@@ -325,14 +329,6 @@ dialog.mediaDialog {
 }
 .mediaDialog :is(button, a):hover {
   background: #ffffff21;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .mediaOpen img {
-    transition: transform 0.24s ease;
-  }
-  .mediaOpen:hover img {
-    transform: scale(1.035);
-  }
 }
 
 @media (max-width: 1160px) {
