@@ -1,6 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
   ArrowRight,
+  Eye,
+  Check,
+  Bookmark,
+  Pencil,
   CalendarCheck,
   X,
   ImageIcon,
@@ -10,6 +14,7 @@ import {
   Inbox,
   RefreshCw,
 } from "lucide-react";
+import { Schedule } from "./Schedule";
 import { api } from "../lib/client";
 import { channels, type Data } from "../lib/model";
 import {
@@ -509,121 +514,207 @@ function Setup({
 }
 type Decision = {
   item: Candidate;
-  action: "approve" | "reject" | "generate";
+  action: "approve" | "reject" | "generate" | "view";
   quote?: string;
 };
 function DecisionDialog({
   decision,
   dismiss,
   submit,
+  posts,
+  busy,
+  error,
+  generate,
 }: {
   decision: Decision;
   dismiss: () => void;
   submit: (extra: object) => void;
+  posts: Data["posts"];
+  busy: boolean;
+  error: string;
+  generate?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [checked, check] = useState(false);
+  const [schedule, choose] = useState(false);
   const { item, action, quote } = decision;
   const approval = action === "approve",
-    rejection = action === "reject";
+    rejection = action === "reject",
+    view = action === "view";
   useEffect(() => {
     const d = dialog.current!;
     d.showModal();
     return () => d.close();
   }, []);
+  useEffect(() => {
+    dialog.current?.scrollTo(0, 0);
+    dialog.current?.querySelector("h2")?.focus();
+  }, [schedule, action]);
   return (
     <dialog
       className="acDecision"
       ref={dialog}
       aria-labelledby="decisionTitle"
-      onCancel={dismiss}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) dismiss();
+      }}
     >
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (approval && !checked) return;
-          const extra = approval
-            ? { checked }
-            : rejection
-              ? { note: new FormData(e.currentTarget).get("note") }
-              : {};
-          dialog.current?.close();
-          submit(extra);
-        }}
-      >
-        <div className="acLine">
-          <h2 id="decisionTitle">
-            {approval
-              ? "Review before scheduling"
-              : rejection
-                ? "Reject this post?"
-                : "Confirm paid generation"}
-          </h2>
-          <button type="button" aria-label="Close dialog" onClick={dismiss}>
-            <X />
-          </button>
-        </div>
-        <div className="acReviewBody">
-          {item.file && <Preview file={item.file} kind={item.kind} />}
-          <div>
-            <h3>{item.title}</h3>
-            <div className="acReviewDate">
-              <CalendarCheck />
-              {item.date.replace("T", " ")} MYT
+      <div className="acLine">
+        <h2 tabIndex={-1} id="decisionTitle">
+          {schedule
+            ? "Choose date & time"
+            : approval
+              ? "Review post"
+              : view
+                ? "Post details"
+                : rejection
+                  ? "Reject this post?"
+                  : "Confirm paid generation"}
+        </h2>
+        <button
+          type="button"
+          disabled={busy}
+          aria-label="Close dialog"
+          onClick={dismiss}
+        >
+          <X />
+        </button>
+      </div>
+      {schedule ? (
+        <Schedule
+          item={item}
+          posts={posts}
+          busy={busy}
+          error={error}
+          back={() => choose(false)}
+          confirm={(date) => submit({ checked, date })}
+        />
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (busy || view) return;
+            if (approval) {
+              if (checked) choose(true);
+              return;
+            }
+            submit(
+              rejection
+                ? { note: new FormData(e.currentTarget).get("note") }
+                : {},
+            );
+          }}
+        >
+          <div className="acReviewBody">
+            {item.file && <Preview file={item.file} kind={item.kind} />}
+            <div>
+              <h3>{item.title}</h3>
+              <div className="acReviewDate">
+                <CalendarCheck />
+                {item.state === "Approved" ? "Scheduled" : "Proposed"} ·{" "}
+                {item.date.replace("T", " ")} MYT
+              </div>
+              <p>{item.channels.join(" · ")}</p>
+              <p className="acCaption">{item.caption}</p>
+              {view && (
+                <>
+                  <p>
+                    {item.kind} · {item.state}
+                  </p>
+                  <details open={!item.file}>
+                    <summary>Generation prompt</summary>
+                    <p>{item.prompt}</p>
+                  </details>
+                  {item.issue && <p role="alert">{item.issue}</p>}
+                </>
+              )}
+              {item.note && <small>{item.note}</small>}
             </div>
-            <p>{item.channels.join(" · ")}</p>
-            <p className="acCaption">{item.caption}</p>
-            {item.note && <small>{item.note}</small>}
           </div>
-        </div>
-        {approval ? (
-          <>
-            <p>
-              This adds the post to the Studio calendar. Publishing to social
-              channels is a separate step.
-            </p>
-            <label className="acClearance">
-              <input
-                type="checkbox"
-                required
-                checked={checked}
-                onChange={(e) => check(e.target.checked)}
+          {approval ? (
+            <>
+              <p>
+                Choose a date and time next. Approval is saved when you confirm
+                the schedule.
+              </p>
+              <label className="acClearance">
+                <input
+                  type="checkbox"
+                  required
+                  checked={checked}
+                  onChange={(e) => check(e.target.checked)}
+                />
+                I’ve verified media rights, platform eligibility and the
+                caption.
+              </label>
+            </>
+          ) : rejection ? (
+            <label>
+              Reason for rejection (optional)
+              <textarea
+                name="note"
+                rows={3}
+                maxLength={500}
+                defaultValue={item.note}
               />
-              I’ve verified media rights, platform eligibility, the caption and
-              posting time.
             </label>
-          </>
-        ) : rejection ? (
-          <label>
-            Reason for rejection (optional)
-            <textarea
-              name="note"
-              rows={3}
-              maxLength={500}
-              defaultValue={item.note}
-            />
-          </label>
-        ) : (
-          <p>{quote}</p>
-        )}
-        <div className="acActions">
-          <button type="button" onClick={dismiss}>
-            Cancel
-          </button>
-          <button
-            type="submit"
-            className={rejection ? "acDanger" : "primary"}
-            disabled={approval && !checked}
-          >
-            {approval
-              ? "Approve & schedule"
-              : rejection
-                ? "Reject post"
-                : "Generate with WaveSpeed"}
-          </button>
-        </div>
-      </form>
+          ) : (
+            <p>{quote}</p>
+          )}
+          {error && <p role="alert">{error}</p>}
+          <div className="acActions">
+            <button type="button" disabled={busy} onClick={dismiss}>
+              {view ? "Close" : "Cancel"}
+            </button>
+            {view ? (
+              generate && (
+                <button className="primary" type="button" onClick={generate}>
+                  Generate from brief
+                </button>
+              )
+            ) : (
+              <button
+                type="submit"
+                className={rejection ? "acDanger" : "primary"}
+                disabled={busy || (approval && !checked)}
+              >
+                {approval
+                  ? "Approve & choose time"
+                  : rejection
+                    ? "Reject post"
+                    : "Generate with WaveSpeed"}
+              </button>
+            )}
+          </div>
+        </form>
+      )}
     </dialog>
+  );
+}
+
+function Thumbnail({ item }: { item: Candidate }) {
+  const [fallback, setFallback] = useState(false);
+  const src = "/api/media/" + encodeURIComponent(item.file);
+  return (
+    <span className="acThumb">
+      {!item.file ? (
+        item.kind === "Video" ? (
+          <Video />
+        ) : (
+          <ImageIcon />
+        )
+      ) : item.kind === "Video" ? (
+        <video muted playsInline preload="metadata" src={src} />
+      ) : (
+        <img
+          alt=""
+          loading="lazy"
+          src={src + (fallback ? "" : "?size=thumb")}
+          onError={() => setFallback(true)}
+        />
+      )}
+    </span>
   );
 }
 export function Automation({ data, page, go, reload, queue }: Props) {
@@ -672,6 +763,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
         action === "approve" || action === "collect" ? reload() : undefined,
       ]);
       open(undefined);
+      decide(undefined);
       say(res.message);
       window.scrollTo(0, 0);
     } catch (e) {
@@ -736,7 +828,64 @@ export function Automation({ data, page, go, reload, queue }: Props) {
       quote: `Send this prompt to WaveSpeed using ${rate.model}? Estimated cost ${usd(rate.cost)}. The existing file stays in the Media library.`,
     });
   }
-  const planner = page === "Content Planner";
+  function actions(i: Candidate) {
+    const editable = can && !["Generating", "Approved"].includes(i.state);
+    return (
+      <div className="acRowButtons">
+        <button
+          title="View"
+          onClick={() => decide({ action: "view", item: i })}
+        >
+          <Eye />
+          View
+        </button>
+        {editable && (
+          <>
+            {owner && ["Review", "Reserve"].includes(i.state) && (
+              <button
+                className="primary"
+                onClick={() => decide({ action: "approve", item: i })}
+              >
+                <Check />
+                Approve
+              </button>
+            )}
+            {i.state !== "Rejected" && (
+              <button
+                className="acReject"
+                onClick={() => decide({ action: "reject", item: i })}
+              >
+                <X />
+                Reject
+              </button>
+            )}
+            {["Reserve", "Rejected"].includes(i.state) ? (
+              <button onClick={() => act("restore", i)}>Restore</button>
+            ) : (
+              <button onClick={() => act("reserve", i)}>
+                <Bookmark />
+                Save for later
+              </button>
+            )}
+            <button
+              onClick={() => {
+                open(i);
+                say("");
+                fail("");
+                window.scrollTo(0, 0);
+              }}
+            >
+              <Pencil />
+              Revise
+            </button>
+          </>
+        )}
+        {i.state === "Approved" && (
+          <button onClick={() => go("Calendar")}>Calendar</button>
+        )}
+      </div>
+    );
+  }
   const performance = page === "AI Performance";
   const monthItems = items.filter((i) => i.day.startsWith(period));
   return (
@@ -745,9 +894,21 @@ export function Automation({ data, page, go, reload, queue }: Props) {
       {decision && (
         <DecisionDialog
           decision={decision}
-          dismiss={() => decide(undefined)}
-          submit={(extra) => {
+          posts={data.posts}
+          busy={busy}
+          error={err}
+          generate={
+            owner &&
+            !decision.item.file &&
+            ["Draft", "Failed"].includes(decision.item.state)
+              ? () => generate(decision.item)
+              : undefined
+          }
+          dismiss={() => {
             decide(undefined);
+            fail("");
+          }}
+          submit={(extra) => {
             void act(decision.action, decision.item, extra);
           }}
         />
@@ -1033,92 +1194,70 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                 </button>
               </section>
             )}
-            <div className={planner ? "acCards acList" : "acCards"}>
-              {matches.slice(0, limit).map((i) => (
-                <article className="box" key={i.id + ":" + i.rev}>
-                  {planner && <Preview file={i.file} kind={i.kind} />}
-                  <div className="acInfo">
-                    <div className="acLine">
-                      <small>
-                        {i.kind} · {i.day}
-                      </small>
-                      <b className="acBadge">{i.state}</b>
-                    </div>
-
-                    {!planner && i.file && (
-                      <Preview file={i.file} kind={i.kind} />
-                    )}
-                    <h2>{i.title}</h2>
-                    <p>
-                      {i.date.replace("T", " ")} MYT · {i.channels.join(" / ")}
-                    </p>
-                    <p className="acCaption">{i.caption}</p>
-                    <details>
-                      <summary>Prompt and notes</summary>
-                      <p>{i.prompt}</p>
-                      <p>{i.note}</p>
-                    </details>
-                    {i.issue && <p role="alert">{i.issue}</p>}
-                  </div>
-                  {i.state === "Approved" ? (
-                    <button onClick={() => go("Calendar")}>
-                      View calendar →
-                    </button>
-                  ) : (
-                    can &&
-                    i.state !== "Generating" && (
-                      <div className="acActions">
-                        {i.state === "Review" && owner && (
-                          <button
-                            className="primary"
-                            onClick={() =>
-                              decide({ action: "approve", item: i })
-                            }
-                          >
-                            Approve & schedule
-                          </button>
-                        )}
-                        {["Reserve", "Rejected"].includes(i.state) && (
-                          <button onClick={() => act("restore", i)}>
-                            Restore
-                          </button>
-                        )}
-                        <button
-                          onClick={() => {
-                            open(i);
-                            say("");
-                            fail("");
-                            window.scrollTo(0, 0);
-                          }}
-                        >
-                          Revise
-                        </button>
-                        {owner && i.state !== "Rejected" && (
-                          <button onClick={() => generate(i)}>
-                            {i.file ? "Regenerate" : "Generate"} ·{" "}
-                            {usd(modelFor(i.kind, r).cost)}
-                          </button>
-                        )}
-                        {!["Reserve", "Rejected"].includes(i.state) && (
-                          <button onClick={() => act("reserve", i)}>
-                            Save for later
-                          </button>
-                        )}
-                        {i.state !== "Rejected" && (
-                          <button
-                            onClick={() =>
-                              decide({ action: "reject", item: i })
-                            }
-                          >
-                            Reject
-                          </button>
-                        )}
+            {matches.length > 0 &&
+              (reserve ? (
+                <div className="acCards">
+                  {matches.slice(0, limit).map((i) => (
+                    <article key={i.id} className="box">
+                      <div className="acLine">
+                        <small>
+                          {i.kind} · {i.day}
+                        </small>
+                        <b className="acBadge">{i.state}</b>
                       </div>
-                    )
-                  )}
-                </article>
+                      {i.file && <Preview file={i.file} kind={i.kind} />}
+                      <h2>{i.title}</h2>
+                      <p>
+                        {i.date.replace("T", " ")} MYT ·{" "}
+                        {i.channels.join(" / ")}
+                      </p>
+                      <p className="acCaption">{i.caption}</p>
+                      {actions(i)}
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="acTableWrap">
+                  <table className="acTable" aria-label={page}>
+                    <thead>
+                      <tr>
+                        {[
+                          "Thumbnail",
+                          "Title",
+                          "Post type",
+                          "Status",
+                          "Actions",
+                        ].map((h) => (
+                          <th key={h} scope="col">
+                            {h}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {matches.slice(0, limit).map((i) => (
+                        <tr key={i.id}>
+                          <td>
+                            <Thumbnail item={i} />
+                          </td>
+                          <th scope="row">
+                            {i.title}
+                            <small>{i.channels.join(" · ")}</small>
+                            {i.issue && <small role="alert">{i.issue}</small>}
+                          </th>
+                          <td>{i.kind}</td>
+                          <td>
+                            <span className="acBadge" data-state={i.state}>
+                              {i.state}
+                            </span>
+                          </td>
+                          <td>{actions(i)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               ))}
-            </div>
             {matches.length > limit && (
               <button onClick={() => more(limit + 24)}>
                 Show more · {matches.length - limit} remaining

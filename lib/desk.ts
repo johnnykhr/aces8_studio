@@ -193,6 +193,10 @@ export async function editDesk(user: User, b: any) {
         throw new Notice(
           "Owner review, media, caption and clearance are required.",
         );
+      const slot = brief.shape.date.safeParse(b.date);
+      if (!slot.success)
+        throw new Notice("Choose a valid date and time in Malaysia.");
+      value.date = slot.data;
       if (value.kind === "Image" && value.channels.includes("YouTube"))
         throw new Notice("Choose video for YouTube.");
       if (Date.parse(value.date + "+08:00") <= Date.now())

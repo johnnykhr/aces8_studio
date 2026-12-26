@@ -149,7 +149,15 @@ test("daily planning, spending, review and calendar boundaries", async () => {
   const brief = { ...plan(localDay(), defaults)[0], file: "photo" };
   const saved = await action({ ...b, rev: 2, action: "save", brief });
   assert.equal(saved.status, 200, JSON.stringify(saved));
-  const approve = { id: b.id, rev: 3, action: "approve", checked: true };
+  const date = localDay(5) + "T16:45";
+  const approve = { id: b.id, rev: 3, action: "approve", checked: true, date };
+  for (const invalid of [
+    undefined,
+    "2099-02-30T12:00",
+    localDay(-1) + "T16:45",
+  ]) {
+    assert.equal((await action({ ...approve, date: invalid })).status, 400);
+  }
   assert.equal((await action(approve, "manager")).status, 403);
   assert.equal((await action({ ...approve, checked: false })).status, 400);
   assert.equal((await action(approve)).status, 200);
@@ -157,6 +165,22 @@ test("daily planning, spending, review and calendar boundaries", async () => {
   const w = await call("workspace");
   assert.equal(w.posts.length, 1);
   assert.equal(w.posts[0].file, "photo");
+  assert.equal(w.posts[0].date, date);
+  assert.equal(w.posts[0].status, "Scheduled");
+  assert.equal(
+    (await call("creative")).items.find((i: any) => i.id === b.id).date,
+    date,
+  );
+  const second = { ...brief, title: "Second post" };
+  await action({ action: "save", brief: second });
+  const other = (await call("creative")).items.find(
+    (i: any) => i.title === second.title,
+  );
+  assert.match(
+    (await action({ ...approve, id: other.id, rev: other.rev })).error,
+    /already booked/,
+  );
+  assert.equal((await call("workspace")).posts.length, 1);
   const posts = Array.from({ length: 31 }, (_, i) => ({
     ...w.posts[0],
     id: 100 + i,
