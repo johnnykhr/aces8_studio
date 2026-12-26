@@ -655,3 +655,77 @@ body:has(#walk[open]) {
     gap: 5px;
   }
 }
+
+.studioBoot {
+  display: grid;
+  grid-template-columns: 218px 1fr;
+  gap: 14px;
+  min-height: calc(100dvh - 28px);
+}
+.ghostNav,
+.ghostPanel {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: clamp(15px, 2vw, 30px);
+  border-radius: 22px;
+  background: #ffffffbc;
+}
+.ghostNav {
+  background: #ffffff0c;
+  border: 1px solid #ffffff30;
+  gap: 26px;
+}
+.studioBoot .ghostPanel {
+  background: linear-gradient(135deg, #e8edf7, #cee2ea);
+}
+.ghostPanel > div {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+.ghostPanel i,
+.ghostNav i {
+  display: block;
+  border-radius: 12px;
+  height: 62px;
+  background: #52799f1c;
+}
+.ghostNav i {
+  height: 15px;
+  background: #ffffff24;
+}
+.ghostPanel > i:first-child,
+.ghostNav i:first-child {
+  width: 58%;
+  height: 27px;
+  margin-bottom: 12px;
+}
+.ghostPanel > div i {
+  height: 100px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ghostPanel i,
+  .ghostNav i {
+    animation: studioPulse 1.35s ease-in-out infinite alternate;
+  }
+}
+@keyframes studioPulse {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (max-width: 800px) {
+  .studioBoot {
+    grid-template-columns: 1fr;
+  }
+  .ghostNav {
+    display: none;
+  }
+  .ghostPanel > div {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

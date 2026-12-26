@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import {
   ArrowRight,
   CalendarCheck,
@@ -24,7 +24,93 @@ import {
   type Rules,
 } from "../lib/creative";
 type Base = { data: Data; go: (page: string) => void };
-type Props = Base & { page: string; reload: () => Promise<void> };
+export function Skeleton({ startup = false }: { startup?: boolean }) {
+  return (
+    <div
+      className={startup ? "studioBoot" : undefined}
+      role="status"
+      aria-busy="true"
+      aria-label={startup ? "Opening Studio" : "Loading content"}
+    >
+      {startup && (
+        <div className="ghostNav" aria-hidden="true">
+          {Array.from({ length: 10 }, (_, i) => (
+            <i key={i} />
+          ))}
+        </div>
+      )}
+      <div className="ghostPanel" aria-hidden="true">
+        <i />
+        <div>
+          {[1, 2, 3, 4].map((n) => (
+            <i key={n} />
+          ))}
+        </div>
+        {[1, 2, 3, 4].map((n) => (
+          <i key={n} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// The keyed page transition remounts each view. Keep the shared queue above it.
+export function useQueue(data: Data | undefined, active: boolean) {
+  const scope = data && data.user.id + ":" + data.user.role;
+  const [snapshot, show] = useState<{
+    scope: string;
+    desk?: Desk;
+    error?: string;
+  }>();
+  const seq = useRef(0),
+    pending = useRef<Promise<void> | undefined>(undefined),
+    loaded = useRef(0);
+  const refresh = useCallback(
+    (force = false) => {
+      if (!scope) return Promise.resolve();
+      if (!force && pending.current) return pending.current;
+      const id = ++seq.current;
+      pending.current = api("creative")
+        .then((desk: Desk) => {
+          if (id !== seq.current) return;
+          loaded.current = Date.now();
+          show({ scope, desk });
+        })
+        .catch((e: Error) => {
+          if (id !== seq.current) return;
+          loaded.current = 0;
+          show((old) => ({
+            scope,
+            desk: old?.scope === scope ? old.desk : undefined,
+            error: e.message,
+          }));
+        })
+        .finally(() => {
+          if (id === seq.current) pending.current = undefined;
+        });
+      return pending.current;
+    },
+    [scope],
+  );
+  useEffect(() => {
+    show(undefined);
+    loaded.current = 0;
+    void refresh();
+    return () => {
+      seq.current++;
+      pending.current = undefined;
+    };
+  }, [refresh]);
+  useEffect(() => {
+    if (active && Date.now() - loaded.current > 10000) void refresh();
+  }, [data, active, refresh]);
+  return { ...(snapshot?.scope === scope ? snapshot : {}), refresh };
+}
+type Props = Base & {
+  queue: ReturnType<typeof useQueue>;
+  page: string;
+  reload: () => Promise<void>;
+};
 const month = () => localDay().slice(0, 7);
 function Preview({ file, kind }: { file: string; kind: string }) {
   const src = "/api/media/" + encodeURIComponent(file);
@@ -420,8 +506,8 @@ function Setup({
     </form>
   );
 }
-export function Automation({ data, page, go, reload }: Props) {
-  const [desk, set] = useState<Desk>(),
+export function Automation({ data, page, go, reload, queue }: Props) {
+  const { desk, refresh } = queue,
     [busy, lock] = useState(false),
     [message, say] = useState(""),
     [err, fail] = useState(""),
@@ -432,18 +518,14 @@ export function Automation({ data, page, go, reload }: Props) {
     [search, find] = useState("");
   const owner = data.user.role === "admin",
     can = data.user.role !== "viewer";
-  async function refresh() {
-    try {
-      set(await api("creative"));
-    } catch (e) {
-      fail((e as Error).message);
-    }
-  }
-  useEffect(() => {
-    void refresh();
-  }, [data]);
   const notice = (
     <>
+      {queue.error && (
+        <div role="alert">
+          {queue.error}{" "}
+          <button onClick={() => void refresh(true)}>Retry</button>
+        </div>
+      )}
       {err && <div role="alert">{err}</div>}
       {message && (
         <p role="status" className="acToast">
@@ -464,8 +546,10 @@ export function Automation({ data, page, go, reload }: Props) {
         rev: item?.rev,
         ...extra,
       });
-      await refresh();
-      if (action === "approve" || action === "collect") await reload();
+      await Promise.all([
+        refresh(true),
+        action === "approve" || action === "collect" ? reload() : undefined,
+      ]);
       open(undefined);
       say(res.message);
       window.scrollTo(0, 0);
@@ -476,7 +560,7 @@ export function Automation({ data, page, go, reload }: Props) {
       lock(false);
     }
   }
-  if (!desk) return err ? notice : <p>Loading production queue…</p>;
+  if (!desk) return queue.error ? notice : <Skeleton />;
   const { rules: r, items, runs } = desk;
   const pending = items.filter((i) => i.state === "Review"),
     held = items.filter((i) => i.state === "Reserve"),

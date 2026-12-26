@@ -167,23 +167,26 @@ async function route(req: NextRequest) {
       return json({ name });
     }
     if (!write && path === "workspace") {
-      const [board, team, files, log] = await Promise.all([
-        q("SELECT * FROM studio_board WHERE id=1"),
-        q("SELECT id,email,name,role,active FROM studio_users ORDER BY name"),
-        q(
-          "SELECT id,name,folder,bytes,split_part(path,'.',-1) AS ext FROM studio_files WHERE ready ORDER BY folder,name",
-        ),
-        q("SELECT * FROM studio_events ORDER BY id DESC LIMIT 150"),
-      ]);
+      const {
+        rows: [board],
+      } = await q(`
+        SELECT content, version,
+          ARRAY(SELECT row_to_json(u) FROM
+            (SELECT id,email,name,role,active FROM studio_users ORDER BY name) u) AS team,
+          ARRAY(SELECT row_to_json(f) FROM
+            (SELECT id,name,folder,bytes,split_part(path,'.',-1) AS ext FROM studio_files WHERE ready ORDER BY folder,name) f) AS files,
+          ARRAY(SELECT row_to_json(e) FROM
+            (SELECT created,person,message FROM studio_events ORDER BY id DESC LIMIT 150) e) AS events
+        FROM studio_board WHERE id=1`);
       return json({
-        ...board.rows[0].content,
-        version: board.rows[0].version,
+        ...board.content,
+        version: board.version,
         user,
-        team: team.rows,
-        files: files.rows,
+        team: board.team,
+        files: board.files,
         storage: !!process.env.BLOB_READ_WRITE_TOKEN,
-        log: log.rows.map(
-          (l) =>
+        log: board.events.map(
+          (l: { created: string; person: string; message: string }) =>
             new Date(l.created).toLocaleString("en-MY", {
               timeZone: "Asia/Kuching",
             }) +

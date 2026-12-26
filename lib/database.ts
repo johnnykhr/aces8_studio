@@ -24,7 +24,10 @@ export const query: Query = async (sql, args) => {
     connectionTimeoutMillis: 10000,
   });
   await (init ??= (async () => {
-    for (const ddl of schema) await pool.query(ddl);
+    // One atomic round trip on a cold instance. Only static schema SQL belongs here.
+    await pool.query(
+      "DO $setup$ BEGIN " + schema.join(";\n") + "; END; $setup$",
+    );
   })().catch((e) => {
     init = undefined;
     throw e;

@@ -36,7 +36,12 @@ import { Files, Login, Team } from "../components/Access";
 import { Board, today } from "../components/Board";
 import { Editor } from "../components/Post";
 import { sections } from "../lib/creative";
-import { Automation, Monthly } from "../components/Automation";
+import {
+  Automation,
+  Monthly,
+  Skeleton,
+  useQueue,
+} from "../components/Automation";
 const headings: Record<number, string> = {
   0: "WORKSPACE",
   4: "AI AUTOMATION",
@@ -321,7 +326,8 @@ export default function Studio() {
       lock(false);
     }
   }
-  if (loading) return <div className="login">Opening Studio…</div>;
+  const queue = useQueue(data, sections.includes(page));
+  if (loading) return <Skeleton startup />;
   if (!data) return <Login reload={reload} error={msg} />;
   const d = data,
     can = d.user.role !== "viewer";
@@ -423,7 +429,13 @@ export default function Studio() {
               <b>{page}</b>
             </div>
             <div className="row">
-              <button aria-label="Refresh" onClick={reload}>
+              <button
+                aria-label="Refresh"
+                onClick={() => {
+                  void reload();
+                  if (sections.includes(page)) void queue.refresh(true);
+                }}
+              >
                 <RefreshCw />
               </button>
               <button id="guide" onClick={() => guide(0)}>
@@ -493,7 +505,13 @@ export default function Studio() {
             {!current && error}
             {page === "Overview" && <Monthly data={d} go={go} />}
             {sections.includes(page) ? (
-              <Automation data={d} page={page} go={go} reload={reload} />
+              <Automation
+                queue={queue}
+                data={d}
+                page={page}
+                go={go}
+                reload={reload}
+              />
             ) : page === "Team" ? (
               <Team data={d} reload={reload} report={say} />
             ) : page === "Media library" ? (
