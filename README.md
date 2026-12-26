@@ -1,17 +1,19 @@
-# ACES8 Studio · team preview
+# ACES8 Studio
 
-This branch runs a Next.js and TypeScript management dashboard. The browser talks to Next.js route handlers. Postgres holds team accounts, invitations, sessions, activity, file metadata and a versioned board of posts and tasks. Private Vercel Blob holds uploads. No Google account or public registration is used.
+ACES8 Studio runs a Next.js and TypeScript management dashboard. The browser talks to Next.js route handlers. Postgres holds team accounts, invitations, sessions, activity, file metadata and a versioned board of posts and tasks. Private Vercel Blob holds uploads. No Google account or public registration is used.
 
-## Preview setup
+## Production
 
-1. In Vercel, select the aces8_studio project. Keep main as production. Select the preview/team-workspace branch for preview configuration. Use the repository root and Next.js defaults. Remove static dist output overrides for this preview if present.
-2. Connect a dedicated Neon Postgres database via the Marketplace for Preview only. Use its pooled DATABASE_URL with TLS enabled. Use a separate database for production. The application creates its studio_ tables on first use.
-3. Connect a **private** Vercel Blob store for Preview only. Confirm that BLOB_READ_WRITE_TOKEN is set. Do not share preview storage with production.
-4. Generate a one-time key with openssl rand -hex 32. Store it as STUDIO_SETUP_KEY in the branch's Preview environment only. Keep this value out of Git and chat. Redeploy the preview.
-5. Select Owner setup, enter the key, your name, email and a new password. Only one owner can be created. Remove the setup key after onboarding and redeploy. Keep preview protection enabled. Never give untrusted branches access to these resources.
+1. Deploy directly from main on Vercel using the repository root and Next.js defaults. Open the production domain from the project overview. A pinned deployment URL stays on its original build.
+2. Connect the intended Neon database to Production with a pooled DATABASE_URL and TLS. Keep production data isolated from preview branches. A new database starts empty. Preserve existing accounts and files by checking the database branch and associated media store before switching.
+3. Connect a private Vercel Blob store. Set BLOB_READ_WRITE_TOKEN for Production. The direct upload signer requires this server-side token.
+4. For an empty database only, generate a one-time key with openssl rand -hex 32. Store it as STUDIO_SETUP_KEY in Production and redeploy. Keep secrets out of Git and chat.
+5. For initial setup, select Owner setup and enter the key, name, email and a new password. Remove the setup key after onboarding and redeploy. Existing teams can sign in directly.
 6. From Team, invite each manager or viewer. Deliver their code privately. Each code is single-use and valid for 24 hours. To reset an employee account, disable access and issue a fresh invitation. There is no email delivery or self-service owner recovery.
 
 ## Using Studio
+
+- Open My profile from Management, your avatar, or Settings to change your displayed username. Your sign-in email stays the same. Bookmark /#profile for direct access.
 
 - Managers edit shared posts and tasks, upload media, and enter performance snapshots. Viewers can read and download. Only the owner manages accounts and sees the import control. All members share one workspace.
 - Export the old browser workspace under Settings. Sign in as owner and import its JSON into an empty board under Settings. This copies records to the shared workspace. Review the contents first. Existing browser data is not cleared. Exports cover posts and tasks only, not files, team accounts or audit history.
@@ -22,4 +24,4 @@ This branch runs a Next.js and TypeScript management dashboard. The browser talk
 
 ## Development
 
-Use Node.js 22 or 24. Run npm ci, copy .env.example to .env.local and set development-only credentials. Run npm run dev. Run npm test, npm run typecheck and npm run build before rollout. Integration tests use an in-memory PostgreSQL engine without any live secrets. Verify uploads with a private test store before merging.
+Use Node.js 22 or 24. Run npm ci, copy .env.example to .env.local and set development-only credentials. Run npm run dev. Run npm test, npm run typecheck and npm run build before rollout. Integration tests use an in-memory PostgreSQL engine without any live secrets. Verify uploads with a private test store before rollout.

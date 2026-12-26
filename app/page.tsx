@@ -11,6 +11,7 @@ import {
   ChartColumn,
   History,
   Users,
+  UserRound,
   Settings,
   PanelLeft,
   LogOut,
@@ -33,6 +34,7 @@ const pages = [
   "Analytics",
   "Activity",
   "Team",
+  "My profile",
   "Settings",
 ];
 const icons = [
@@ -45,6 +47,7 @@ const icons = [
   ChartColumn,
   History,
   Users,
+  UserRound,
   Settings,
 ];
 const steps = [
@@ -196,6 +199,7 @@ export default function Studio() {
     }
   }
   useEffect(() => {
+    if (location.hash === "#profile") select("My profile");
     collapse(localStorage.studioFold === "1");
     show(!localStorage.studioGuideSeen);
     reload();
@@ -220,6 +224,14 @@ export default function Studio() {
     return () => clearInterval(tick);
   }, [data, current, busy, step]);
   function go(s: string) {
+    if (s === "My profile" || location.hash === "#profile")
+      history.replaceState(
+        history.state,
+        "",
+        location.pathname +
+          location.search +
+          (s === "My profile" ? "#profile" : ""),
+      );
     select(s);
     toggle(false);
     filterBy("");
@@ -388,7 +400,7 @@ export default function Studio() {
                 className="avatar"
                 title="My profile"
                 aria-label="My profile"
-                onClick={() => go("Settings")}
+                onClick={() => go("My profile")}
               >
                 {Array.from(d.user.name).slice(0, 2).join("").toUpperCase()}
               </button>
@@ -408,9 +420,20 @@ export default function Studio() {
                 </h1>
                 <p>
                   {today()} · MYT · {d.user.role}
+                  {(page === "Settings" || page === "My profile") &&
+                    process.env.NEXT_PUBLIC_VERCEL_ENV && (
+                      <>
+                        {" "}
+                        · {process.env.NEXT_PUBLIC_VERCEL_ENV}{" "}
+                        {process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?.slice(
+                          0,
+                          7,
+                        )}
+                      </>
+                    )}
                 </p>
               </div>
-              {can && (
+              {can && page !== "Settings" && page !== "My profile" && (
                 <button className="primary" onClick={() => create()}>
                   <Plus />
                   New post
@@ -436,78 +459,84 @@ export default function Studio() {
               <Team data={d} reload={reload} report={say} />
             ) : page === "Media library" ? (
               <Files data={d} reload={reload} report={say} />
-            ) : page === "Settings" ? (
+            ) : page === "Settings" || page === "My profile" ? (
               <>
-                {" "}
                 <Profile
                   key={d.user.id}
                   name={d.user.name}
                   email={d.user.email}
                   reload={reload}
                 />
-                <section className="box">
-                  <h2>Workspace guide</h2>
-                  <div id="manual">
-                    {steps.map(([s, v], i) => (
-                      <details key={i}>
-                        <summary>
-                          {i + 1}. {s}
-                        </summary>
-                        <p>{v}</p>
-                      </details>
-                    ))}
-                  </div>
-                  <button
-                    onClick={() => {
-                      const a = document.createElement("a");
-                      a.href = URL.createObjectURL(
-                        new Blob(
-                          [JSON.stringify({ posts: d.posts, tasks: d.tasks })],
-                          { type: "application/json" },
-                        ),
-                      );
-                      a.download = "Studio-" + today() + ".json";
-                      a.click();
-                      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-                    }}
-                  >
-                    Export JSON
-                  </button>
-                  {d.user.role === "admin" &&
-                    !d.posts.length &&
-                    !d.tasks.length && (
-                      <label>
-                        Import previous Studio backup
-                        <input
-                          type="file"
-                          accept=".json"
-                          onChange={async (e) => {
-                            const f = e.target.files?.[0];
-                            if (!f) return;
-                            try {
-                              const items = records.parse(
-                                JSON.parse(await f.text()),
-                              );
-                              if (
-                                confirm(
-                                  "Import " +
-                                    items.posts.length +
-                                    " posts and " +
-                                    items.tasks.length +
-                                    " tasks into this shared workspace?",
+                {page === "Settings" && (
+                  <section className="box">
+                    <h2>Workspace guide</h2>
+                    <div id="manual">
+                      {steps.map(([s, v], i) => (
+                        <details key={i}>
+                          <summary>
+                            {i + 1}. {s}
+                          </summary>
+                          <p>{v}</p>
+                        </details>
+                      ))}
+                    </div>
+                    <button
+                      onClick={() => {
+                        const a = document.createElement("a");
+                        a.href = URL.createObjectURL(
+                          new Blob(
+                            [
+                              JSON.stringify({
+                                posts: d.posts,
+                                tasks: d.tasks,
+                              }),
+                            ],
+                            { type: "application/json" },
+                          ),
+                        );
+                        a.download = "Studio-" + today() + ".json";
+                        a.click();
+                        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+                      }}
+                    >
+                      Export JSON
+                    </button>
+                    {d.user.role === "admin" &&
+                      !d.posts.length &&
+                      !d.tasks.length && (
+                        <label>
+                          Import previous Studio backup
+                          <input
+                            type="file"
+                            accept=".json"
+                            onChange={async (e) => {
+                              const f = e.target.files?.[0];
+                              if (!f) return;
+                              try {
+                                const items = records.parse(
+                                  JSON.parse(await f.text()),
+                                );
+                                if (
+                                  confirm(
+                                    "Import " +
+                                      items.posts.length +
+                                      " posts and " +
+                                      items.tasks.length +
+                                      " tasks into this shared workspace?",
+                                  )
                                 )
-                              )
-                                save({ ...d, ...items }, "Imported backup");
-                            } catch {
-                              say(
-                                "Invalid backup. Check post dates and links.",
-                              );
-                            }
-                          }}
-                        />
-                      </label>
-                    )}
-                </section>
+                                  save({ ...d, ...items }, "Imported backup");
+                              } catch {
+                                say(
+                                  "Invalid backup. Check post dates and links.",
+                                );
+                              }
+                            }}
+                          />
+                        </label>
+                      )}
+                  </section>
+                )}
               </>
             ) : (
               <Board
