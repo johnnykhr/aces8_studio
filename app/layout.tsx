@@ -1,6 +1,7 @@
 import "./base.css";
 import "./studio.css";
 import "./team.css";
+import "./automation.css";
 export const metadata = {
   title: "ACES8 Studio",
   icons: { icon: "/aces8-studio-favicon.webp" },

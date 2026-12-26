@@ -2,6 +2,17 @@
 import { useEffect, useState, useRef } from "react";
 import { motion, MotionConfig } from "motion/react";
 import {
+  Sparkles,
+  PanelsTopLeft,
+  Palette,
+  Inbox,
+  Archive,
+  SlidersHorizontal,
+  Brush,
+  ChartNoAxesCombined,
+  Wallet,
+  Plug,
+  Share2,
   LayoutDashboard,
   CalendarDays,
   Clapperboard,
@@ -24,16 +35,31 @@ import { api } from "../lib/client";
 import { Files, Login, Team } from "../components/Access";
 import { Board, today } from "../components/Board";
 import { Editor } from "../components/Post";
+import { sections } from "../lib/creative";
+import { Automation, Monthly } from "../components/Automation";
+const headings: Record<number, string> = {
+  0: "WORKSPACE",
+  4: "AI AUTOMATION",
+  10: "PRODUCTION",
+  13: "INSIGHTS",
+  17: "MANAGEMENT",
+};
 const pages = [
   "Overview",
   "Calendar",
   "Content",
   "Media library",
+  ...sections.slice(0, 6),
   "Campaigns",
   "Tasks",
+  "Brand Kit",
   "Analytics",
+  "AI Performance",
+  "Generation Costs",
   "Activity",
   "Team",
+  "Social Accounts",
+  "Integrations",
   "My profile",
   "Settings",
 ];
@@ -42,15 +68,38 @@ const icons = [
   CalendarDays,
   Clapperboard,
   FolderOpen,
+  Sparkles,
+  PanelsTopLeft,
+  Palette,
+  Inbox,
+  Archive,
+  SlidersHorizontal,
   Megaphone,
   ListChecks,
+  Brush,
   ChartColumn,
+  ChartNoAxesCombined,
+  Wallet,
   History,
   Users,
+  Share2,
+  Plug,
   UserRound,
   Settings,
 ];
 const steps = [
+  [
+    "Command Centre",
+    "Plan three images and two videos each day. Set your style in Brand Kit and review the budget before enabling paid generation.",
+  ],
+  [
+    "Content Planner",
+    "Open a brief to change the caption, choose a time or reuse a private file. Saving with media sends it to the inbox.",
+  ],
+  [
+    "Approval Inbox",
+    "The owner checks each piece and schedules up to 30 per calendar month. Reserve the rest for later. Publishing is manual.",
+  ],
   [
     "Overview",
     "Check the next seven days or switch to recorded views. Select a status card to filter posts.",
@@ -321,23 +370,7 @@ export default function Studio() {
             const Icon = icons[i];
             return (
               <div key={s}>
-                {[0, 4, 6, 8].includes(i) && (
-                  <small>
-                    {
-                      [
-                        "WORKSPACE",
-                        "",
-                        "",
-                        "",
-                        "PRODUCTION",
-                        "",
-                        "INSIGHTS",
-                        "",
-                        "MANAGEMENT",
-                      ][i]
-                    }
-                  </small>
-                )}
+                {headings[i] && <small>{headings[i]}</small>}
                 <button
                   title={s}
                   aria-label={s}
@@ -433,12 +466,15 @@ export default function Studio() {
                     )}
                 </p>
               </div>
-              {can && page !== "Settings" && page !== "My profile" && (
-                <button className="primary" onClick={() => create()}>
-                  <Plus />
-                  New post
-                </button>
-              )}
+              {can &&
+                !sections.includes(page) &&
+                page !== "Settings" &&
+                page !== "My profile" && (
+                  <button className="primary" onClick={() => create()}>
+                    <Plus />
+                    New post
+                  </button>
+                )}
             </div>
             {welcome && page === "Overview" && (
               <div className="welcome row between">
@@ -455,7 +491,10 @@ export default function Studio() {
               </div>
             )}
             {!current && error}
-            {page === "Team" ? (
+            {page === "Overview" && <Monthly data={d} go={go} />}
+            {sections.includes(page) ? (
+              <Automation data={d} page={page} go={go} reload={reload} />
+            ) : page === "Team" ? (
               <Team data={d} reload={reload} report={say} />
             ) : page === "Media library" ? (
               <Files data={d} reload={reload} report={say} />

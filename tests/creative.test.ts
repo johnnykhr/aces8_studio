@@ -1,0 +1,172 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { PGlite } from "@electric-sql/pglite";
+import { Pool } from "pg";
+import { NextRequest } from "next/server";
+import { hash } from "../lib/auth";
+import { defaults, plan, localDay } from "../lib/creative";
+import { GET, POST } from "../app/api/[...path]/route";
+import { collect, generate, downloadOutput } from "../lib/wave";
+test("daily planning, spending, review and calendar boundaries", async () => {
+  const pg = new PGlite();
+  process.env.DATABASE_URL = "postgres://localhost/test";
+  process.env.WAVESPEED_API_KEY = "test";
+  process.env.BLOB_READ_WRITE_TOKEN = "test";
+  process.env.CRON_SECRET = "test";
+  const query = (s: string, args: any[]) => pg.query(s, args);
+  Pool.prototype.query = query as any;
+  Pool.prototype.connect = (async () => ({ query, release: () => {} })) as any;
+  const origin = "https://studio.test";
+  async function call(path: string, body?: object, role = "admin") {
+    const req = new NextRequest(origin + "/api/" + path, {
+      headers: {
+        origin,
+        "content-type": "application/json",
+        cookie: "studio_session=" + role,
+      },
+      method: body ? "POST" : "GET",
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const res = await (body ? POST : GET)(req);
+    return { status: res.status, ...(await res.json()) };
+  }
+  const action = (body: object, role?: string) => call("creative", body, role);
+  assert.equal((await call("daily")).status, 401);
+  assert.equal((await call("creative")).status, 401);
+  for (const role of ["admin", "manager", "viewer"]) {
+    await pg.query(
+      "insert into studio_users(id,name,email,role) values($1,$1,$1,$1)",
+      [role],
+    );
+    await pg.query(
+      "insert into studio_sessions values ($1,$2,now()+interval '1 day')",
+      [hash(role), role],
+    );
+  }
+  assert.equal((await action({ action: "plan" }, "viewer")).status, 403);
+  assert.equal((await action({ action: "plan" })).status, 200);
+  await action({ action: "plan" });
+  const d = await call("creative");
+  assert.equal(d.items.length, 5);
+  assert.equal(d.items.filter((i: any) => i.kind === "Video").length, 2);
+  assert.equal(d.rules.active, false);
+  const a = d.items[0],
+    b = d.items[1];
+  assert.match((await action({ ...a, action: "generate" })).error, /cap/);
+  assert.equal(
+    (await action({ ...a, action: "generate" }, "manager")).status,
+    403,
+  );
+  assert.equal(
+    (
+      await action({
+        action: "rules",
+        version: 0,
+        rules: { ...defaults, budget: 0.02 },
+      })
+    ).status,
+    200,
+  );
+  const original = global.fetch;
+  try {
+    global.fetch = async (url, init) => {
+      if (init?.method === "POST") {
+        assert.match(String(url), /flux-dev/);
+        return Response.json({ data: { id: "mock" } });
+      }
+      return Response.json({ data: { status: "failed" } });
+    };
+    assert.equal((await action({ ...a, action: "generate" })).status, 200);
+    assert.equal((await action({ ...a, action: "generate" })).status, 400);
+    assert.match((await action({ ...b, action: "generate" })).error, /cap/);
+    assert.equal((await action({ action: "collect" })).status, 200);
+    assert.equal(
+      (await call("creative")).items.find((i: any) => i.id === a.id).state,
+      "Failed",
+    );
+    assert.equal(
+      (
+        await action({
+          action: "rules",
+          version: 1,
+          rules: { ...defaults, budget: 1, active: true, copywriter: true },
+        })
+      ).status,
+      200,
+    );
+    const video = d.items.find((i: any) => i.kind === "Video");
+    global.fetch = async (url, init) => {
+      if (String(url).includes("chat/completions"))
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  prompt: "Rain on the coast",
+                  caption: "Coastal light",
+                }),
+              },
+            },
+          ],
+        });
+      if (init?.method === "POST") {
+        assert.match(String(url), /t2v-720p/);
+        return Response.json({ data: { id: "example" } });
+      }
+      if (String(url).includes("predictions/"))
+        return Response.json({
+          data: {
+            status: "completed",
+            outputs: ["https://cdn.wavespeed.ai/test.mp4"],
+          },
+        });
+      return new Response("0000ftypvideo");
+    };
+    await generate(video.id, video.rev, true);
+    assert.match(
+      await collect(async (path, body, opts) => {
+        assert.equal(opts.access, "private");
+        assert.match(path, /mp4$/);
+      }),
+      /^1 saved/,
+    );
+    const finished = (await call("creative")).items.find(
+      (i: any) => i.id === video.id,
+    );
+    assert.equal(finished.state, "Review");
+    assert.equal(finished.caption, "Coastal light");
+    assert.ok(finished.file);
+    await assert.rejects(downloadOutput("https://example.com/unsafe", false));
+  } finally {
+    global.fetch = original;
+  }
+  assert.equal((await action({ ...b, action: "reserve" })).status, 200);
+  assert.equal((await action({ ...b, action: "restore" })).status, 400);
+  assert.equal((await action({ ...b, rev: 1, action: "restore" })).status, 200);
+  await pg.query(
+    "INSERT INTO studio_files(id,name,path,ready) VALUES('photo','image.jpg','studio/image.jpg',true)",
+  );
+  const brief = { ...plan(localDay(), defaults)[0], file: "photo" };
+  const saved = await action({ ...b, rev: 2, action: "save", brief });
+  assert.equal(saved.status, 200, JSON.stringify(saved));
+  const approve = { id: b.id, rev: 3, action: "approve", checked: true };
+  assert.equal((await action(approve, "manager")).status, 403);
+  assert.equal((await action({ ...approve, checked: false })).status, 400);
+  assert.equal((await action(approve)).status, 200);
+  assert.equal((await action(approve)).status, 400);
+  const w = await call("workspace");
+  assert.equal(w.posts.length, 1);
+  assert.equal(w.posts[0].file, "photo");
+  const posts = Array.from({ length: 31 }, (_, i) => ({
+    ...w.posts[0],
+    id: 100 + i,
+  }));
+  const board = { version: w.version, tasks: [], posts, message: "schedule" };
+  assert.equal((await call("workspace", board, "manager")).status, 400);
+  assert.match((await call("workspace", board)).error, /30/);
+  assert.equal(
+    (await call("workspace", { ...board, posts: posts.slice(0, 30) })).status,
+    200,
+  );
+  await pg.close();
+});

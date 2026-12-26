@@ -25,3 +25,13 @@ ACES8 Studio runs a Next.js and TypeScript management dashboard. The browser tal
 ## Development
 
 Use Node.js 22 or 24. Run npm ci, copy .env.example to .env.local and set development-only credentials. Run npm run dev. Run npm test, npm run typecheck and npm run build before rollout. Integration tests use an in-memory PostgreSQL engine without any live secrets. Verify uploads with a private test store before rollout.
+
+## Creative automation
+
+Open Command Centre to plan one batch per Malaysia day without a provider. Each brief can reuse an existing private file through Revise. Finished candidates go to Approval Inbox. The owner can clear a piece and schedule it in Studio. Save for later proposes the next month. Reserved pieces require review again. Calendar capacity is 30 approved, scheduled or published posts per calendar month across all channels.
+
+For paid runs set WAVESPEED_API_KEY and a random CRON_SECRET as sensitive Production variables in Vercel and redeploy. Check Integrations. Set a monthly USD estimate cap in Automation Rules, test a single brief with Generate and Check results, then explicitly enable daily generation. Keep auto generation off until tested. Text, image and video estimates are local reservations, including failed attempts. Monitor provider billing independently. The optional copywriter sends visual prompts to DeepSeek via WaveSpeed. Manual generation uses the exact saved prompt. Media reuse attaches the existing file without sending its contents to WaveSpeed.
+
+Daily jobs are requested at 17:00 UTC for planning and submission and 19:00 UTC for collection. Collection also runs on demand. Only untouched daily drafts are submitted automatically. A failed or uncertain request requires review before manual retry. Completed files are copied into private Blob and stored in Generated/YYYY-MM. Generated imports are limited to 64 MiB each. Check the provider history promptly if a download fails.
+
+Social Accounts stores handles only. Approval creates a Studio calendar entry. Use the official platform tools to publish. Confirm media rights and regulatory and platform eligibility before approval. The JSON export only covers board posts and tasks. Back up Neon and private media separately.

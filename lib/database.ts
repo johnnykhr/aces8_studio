@@ -1,6 +1,10 @@
 import { Pool } from "pg";
 let pool: Pool;
 export const schema = [
+  "CREATE TABLE IF NOT EXISTS creative_rules(id int primary key,version int default 0,settings jsonb)",
+  "INSERT INTO creative_rules(id) VALUES(1) ON CONFLICT DO NOTHING",
+  "CREATE TABLE IF NOT EXISTS creative_jobs(id text primary key,day text,slot int,brief jsonb,rev int default 0,state text,issue text default '',postid bigint,run text,unique(day,slot))",
+  "CREATE TABLE IF NOT EXISTS creative_runs(id text primary key,job text,day text,model text,cost int,status text,prediction text,started timestamptz default now())",
   "CREATE TABLE IF NOT EXISTS studio_users(id text primary key,email text unique not null,name text not null,role text not null,pass text,invite text,deadline timestamptz,active boolean default true)",
   "CREATE TABLE IF NOT EXISTS studio_sessions(token text primary key,person text references studio_users(id),expires timestamptz)",
   "CREATE TABLE IF NOT EXISTS studio_rate(bucket text primary key,count int,until_time timestamptz)",
@@ -27,3 +31,18 @@ export const query: Query = async (sql, args) => {
   }));
   return pool.query(sql, args);
 };
+export async function transaction<T>(fn: (db: Query) => Promise<T>) {
+  await query("SELECT 1");
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    const data = await fn((sql, args) => c.query(sql, args));
+    await c.query("COMMIT");
+    return data;
+  } catch (e) {
+    await c.query("ROLLBACK");
+    throw e;
+  } finally {
+    c.release();
+  }
+}

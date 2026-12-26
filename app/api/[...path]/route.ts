@@ -13,6 +13,9 @@ import {
   update,
 } from "../../../lib/auth";
 import { records, title } from "../../../lib/model";
+import { desk, editDesk, Notice, validateBoard } from "../../../lib/desk";
+import { generate, collect, daily } from "../../../lib/wave";
+export const maxDuration = 180;
 export const dynamic = "force-dynamic";
 const json = (data: unknown, status = 200) =>
   NextResponse.json(data, {
@@ -53,6 +56,14 @@ async function route(req: NextRequest) {
         "Workspace offline. Connect Postgres in Vercel and redeploy.",
         503,
       );
+    if (!write && ["daily", "collect"].includes(path)) {
+      if (
+        !process.env.CRON_SECRET ||
+        req.headers.get("authorization") !== "Bearer " + process.env.CRON_SECRET
+      )
+        return fail("Unauthorized", 401);
+      return json({ message: await (path === "daily" ? daily() : collect()) });
+    }
     const token = req.cookies.get(cookie)?.value || "";
     const b = write ? await req.json() : {};
     if (write && path === "logout") {
@@ -183,15 +194,38 @@ async function route(req: NextRequest) {
         ),
       });
     }
-    if (!write && path.startsWith("download/")) {
+    if (!write && path === "creative") return json(await desk());
+    if (!write && (path.startsWith("download/") || path.startsWith("media/"))) {
+      const inline = path.startsWith("media/");
       const file = (
         await q("SELECT path,name FROM studio_files WHERE id=$1 AND ready", [
-          path.slice(9),
+          path.split("/")[1],
         ])
       ).rows[0];
       if (!file) return fail("File missing", 404);
       const blob = await get(file.path, { access: "private" });
       if (!blob?.stream) return fail("File unavailable", 404);
+      const mime: Record<string, string> = {
+        jpg: "image/jpeg",
+        jpeg: "image/jpeg",
+        png: "image/png",
+        webp: "image/webp",
+        mp4: "video/mp4",
+        mov: "video/quicktime",
+        webm: "video/webm",
+      };
+      if (inline) {
+        const type = mime[file.path.split(".").pop()];
+        if (!type) return fail("No preview", 415);
+        return new Response(blob.stream, {
+          headers: {
+            "Content-Type": type,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private,no-store",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+          },
+        });
+      }
       return new Response(blob.stream, {
         headers: {
           "Cache-Control": "private, no-store",
@@ -203,6 +237,22 @@ async function route(req: NextRequest) {
       });
     }
     if (!write || user.role === "viewer") return fail("Read-only access", 403);
+    if (path === "creative") {
+      if (
+        ["rules", "approve", "generate", "collect"].includes(b.action) &&
+        user.role !== "admin"
+      )
+        return fail("Owner required", 403);
+      if (b.action === "generate")
+        return json({
+          message: await generate(
+            z.string().parse(b.id),
+            z.number().int().parse(b.rev),
+          ),
+        });
+      if (b.action === "collect") return json({ message: await collect() });
+      return json({ message: await editDesk(user, b) });
+    }
     if (path === "invite" || path === "disable") {
       if (user.role !== "admin") return fail("Administrator required", 403);
       const address = email.parse(b.email);
@@ -237,6 +287,16 @@ async function route(req: NextRequest) {
       const content = records.parse(b);
       if (JSON.stringify(content).length > 2000000)
         return fail("Workspace is too large. Export a backup.");
+      const previous = (
+        await q("SELECT content,version FROM studio_board WHERE id=1")
+      ).rows[0];
+      if (previous.version !== b.version)
+        return fail("Another member saved first. Refresh and retry.", 409);
+      validateBoard(
+        content.posts,
+        previous.content.posts,
+        user.role === "admin",
+      );
       const version = await update(
         q,
         z.number().int().parse(b.version),
@@ -316,6 +376,7 @@ async function route(req: NextRequest) {
     }
     return fail("Unknown route", 404);
   } catch (e) {
+    if (e instanceof Notice) return fail(e.message);
     if (e instanceof z.ZodError)
       return fail(
         "Check " + e.issues[0].path.join(".") + " " + e.issues[0].message,

@@ -1,0 +1,923 @@
+import { useState, useEffect } from "react";
+import {
+  ArrowRight,
+  CalendarCheck,
+  ImageIcon,
+  Video,
+  Sparkles,
+  Archive,
+  Inbox,
+  RefreshCw,
+} from "lucide-react";
+import { api } from "../lib/client";
+import { channels, type Data } from "../lib/model";
+import {
+  localDay,
+  monthCount,
+  modelFor,
+  usd,
+  mediaKind,
+  cap,
+  type Candidate,
+  type Desk,
+  type Brief,
+  type Rules,
+} from "../lib/creative";
+type Base = { data: Data; go: (page: string) => void };
+type Props = Base & { page: string; reload: () => Promise<void> };
+const month = () => localDay().slice(0, 7);
+function Preview({ file, kind }: { file: string; kind: string }) {
+  const src = "/api/media/" + encodeURIComponent(file);
+  return (
+    <div className="acVisual">
+      {!file ? (
+        kind === "Image" ? (
+          <ImageIcon />
+        ) : (
+          <Video />
+        )
+      ) : kind === "Video" ? (
+        <video controls playsInline preload="metadata" src={src} />
+      ) : (
+        <img loading="lazy" alt="Candidate preview" src={src} />
+      )}
+    </div>
+  );
+}
+export function Monthly({ data, go }: Base) {
+  const used = monthCount(data.posts, month());
+  return (
+    <div className="acMonth">
+      <CalendarCheck />
+      <div className="grow">
+        <b>
+          {used} / {cap} approved this month
+        </b>
+        <progress value={used} max={cap} />
+      </div>
+      <button onClick={() => go("Command Centre")}>
+        Command Centre <ArrowRight />
+      </button>
+    </div>
+  );
+}
+function Editor({
+  data,
+  initial,
+  save,
+  items,
+  cancel,
+}: {
+  data: Data;
+  initial?: Candidate;
+  save: (d: Brief) => void;
+  items: Candidate[];
+  cancel?: () => void;
+}) {
+  const [v, set] = useState<Brief>(
+    initial || {
+      kind: "Image",
+      title: "",
+      caption: "",
+      channels: ["Instagram", "Facebook"],
+      prompt: "",
+      file: "",
+      date: localDay(3) + "T18:00",
+      note: "",
+    },
+  );
+  const change = (patch: Partial<Brief>) => set({ ...v, ...patch });
+  const uses = items.filter((i) => i.file === v.file && i.id !== initial?.id);
+  return (
+    <form
+      className="box acForm"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save(v);
+      }}
+    >
+      <h2>{initial ? "Revise candidate" : "New candidate"}</h2>
+      <div className="acPair">
+        <label>
+          Format
+          <select
+            value={v.kind}
+            onChange={(e) =>
+              change({
+                kind: e.target.value as Brief["kind"],
+                file: "",
+                channels:
+                  e.target.value === "Image"
+                    ? ["Instagram", "Facebook"]
+                    : [...channels],
+              })
+            }
+          >
+            <option>Image</option>
+            <option>Video</option>
+          </select>
+        </label>
+        <label>
+          Calendar time · MYT
+          <input
+            type="datetime-local"
+            required
+            value={v.date}
+            onChange={(e) => change({ date: e.target.value })}
+          />
+        </label>
+      </div>
+      <label>
+        Title
+        <input
+          required
+          maxLength={180}
+          value={v.title}
+          onChange={(e) => change({ title: e.target.value })}
+        />
+      </label>
+      <label>
+        Reuse a private file
+        <select
+          value={v.file}
+          onChange={(e) => change({ file: e.target.value })}
+        >
+          <option value="">No file · save a generation brief</option>
+          {data.files
+            .filter((f) => mediaKind(f.name) === v.kind)
+            .map((f) => (
+              <option value={f.id} key={f.id}>
+                {f.folder} / {f.name} ·{" "}
+                {
+                  items.filter((i) => i.file === f.id && i.id !== initial?.id)
+                    .length
+                }{" "}
+                prior uses
+              </option>
+            ))}
+        </select>
+      </label>
+      {v.file && (
+        <>
+          <Preview file={v.file} kind={v.kind} />
+          <p>
+            {uses.length
+              ? "Also used in " +
+                uses
+                  .map((i) => i.title)
+                  .slice(0, 4)
+                  .join(", ")
+              : "First use in this queue."}{" "}
+            The original file will be attached unchanged.
+          </p>
+        </>
+      )}
+      <label>
+        Generation prompt
+        <textarea
+          rows={4}
+          required={!v.file}
+          minLength={3}
+          maxLength={2500}
+          value={v.prompt}
+          onChange={(e) => change({ prompt: e.target.value })}
+        />
+      </label>
+      <label>
+        Caption
+        <textarea
+          rows={3}
+          required={!!v.file}
+          maxLength={4000}
+          value={v.caption}
+          onChange={(e) => change({ caption: e.target.value })}
+        />
+      </label>
+      <div className="acActions">
+        {channels
+          .filter((c) => v.kind === "Video" || c !== "YouTube")
+          .map((c) => (
+            <label key={c}>
+              <input
+                type="checkbox"
+                checked={v.channels.includes(c)}
+                onChange={(e) =>
+                  change({
+                    channels: e.target.checked
+                      ? [...v.channels, c]
+                      : v.channels.filter((s) => s !== c),
+                  })
+                }
+              />{" "}
+              {c}
+            </label>
+          ))}
+      </div>
+      <label>
+        Rights and production notes
+        <input
+          maxLength={500}
+          value={v.note}
+          onChange={(e) => change({ note: e.target.value })}
+        />
+      </label>
+      <div className="acActions">
+        <button className="primary" disabled={!v.channels.length}>
+          {v.file ? "Send to approval" : "Save brief"}
+        </button>
+        {cancel && (
+          <button type="button" onClick={cancel}>
+            Cancel
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+function Setup({
+  rules,
+  page,
+  save,
+  owner,
+}: {
+  rules: Rules;
+  page: string;
+  save: (r: Rules) => void;
+  owner: boolean;
+}) {
+  const [r, set] = useState(rules);
+  const change = (p: Partial<Rules>) => set({ ...r, ...p });
+  const daily =
+    (r.copywriter ? (r.images + r.videos) * 10 : 0) +
+    r.images * 12 +
+    modelFor("Video", r).cost * r.videos;
+  return (
+    <form
+      className="box acForm"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (
+          !r.active ||
+          confirm(
+            "Enable daily paid generation with a monthly estimate cap of USD " +
+              r.budget +
+              "?",
+          )
+        )
+          save(r);
+      }}
+    >
+      <fieldset disabled={!owner}>
+        {page === "Brand Kit" ? (
+          <>
+            <img
+              src="/aces8-studio-hrz-icon.webp"
+              alt="ACES8 Studio"
+              className="acLogo"
+            />
+            <h2>Creative direction</h2>
+            <p>
+              Applied to new daily briefs. Store approved footage and logos in
+              Media library. Logos are not automatically composited.
+            </p>
+            <label>
+              Subjects · one per line
+              <textarea
+                required
+                rows={7}
+                value={r.topics}
+                onChange={(e) => change({ topics: e.target.value })}
+              />
+            </label>
+            <label>
+              Art direction
+              <textarea
+                required
+                rows={4}
+                value={r.style}
+                onChange={(e) => change({ style: e.target.value })}
+              />
+            </label>
+            <label>
+              Restrictions
+              <textarea
+                rows={3}
+                value={r.avoid}
+                onChange={(e) => change({ avoid: e.target.value })}
+              />
+            </label>
+          </>
+        ) : page === "Social Accounts" ? (
+          <>
+            <h2>Publishing destinations</h2>
+            <p>
+              Record the official handles for your team. Publish approved files
+              manually in the platform tools.
+            </p>
+            {channels.map((c) => (
+              <label key={c}>
+                {c}
+                <input
+                  placeholder="@handle"
+                  maxLength={100}
+                  value={r.accounts[c]}
+                  onChange={(e) =>
+                    change({ accounts: { ...r.accounts, [c]: e.target.value } })
+                  }
+                />
+              </label>
+            ))}
+          </>
+        ) : (
+          <>
+            <h2>Daily production</h2>
+            <p>
+              Generate new briefs at 1 am MYT and check outputs at 3 am. The
+              exact start time depends on the hosting plan.
+            </p>
+            <div className="acPair">
+              {(["images", "videos", "buffer", "budget"] as const).map(
+                (k, i) => (
+                  <label key={k}>
+                    {
+                      [
+                        "Images per day",
+                        "Videos per day",
+                        "Days ahead",
+                        "Monthly estimate cap · USD",
+                      ][i]
+                    }
+                    <input
+                      required
+                      type="number"
+                      min={[3, 2, 1, 0][i]}
+                      max={[6, 4, 28, 10000][i]}
+                      step={i === 3 ? 0.01 : 1}
+                      value={r[k]}
+                      onChange={(e) => change({ [k]: Number(e.target.value) })}
+                    />
+                  </label>
+                ),
+              )}
+              <label>
+                Suggested time · MYT
+                <input
+                  type="time"
+                  required
+                  value={r.time}
+                  onChange={(e) => change({ time: e.target.value })}
+                />
+              </label>
+              <label>
+                Wan 2.2 · 5 seconds
+                <select
+                  value={r.quality}
+                  onChange={(e) =>
+                    change({ quality: e.target.value as Rules["quality"] })
+                  }
+                >
+                  <option>720p</option>
+                  <option>480p</option>
+                </select>
+              </label>
+            </div>
+            <label>
+              <input
+                type="checkbox"
+                checked={r.copywriter}
+                onChange={(e) => change({ copywriter: e.target.checked })}
+              />{" "}
+              Use WaveSpeed AI for daily captions and scene prompts
+            </label>
+            <p>
+              Optional. Sends the visual brief to DeepSeek V4 Flash via
+              WaveSpeed during automatic runs. Reserves US$0.01 per brief for
+              text. Otherwise Studio uses Brand Kit templates.
+            </p>
+            <p>
+              FLUX Dev images and Wan video · {usd(daily)} per day ·{" "}
+              {usd(daily * 30)} per 30 days. Estimates include one attempt per
+              brief. Actual provider charges may vary.
+            </p>
+            <label>
+              <input
+                type="checkbox"
+                checked={r.active}
+                onChange={(e) => change({ active: e.target.checked })}
+              />{" "}
+              Enable daily paid generation
+            </label>
+            <p>
+              Manual runs require separate confirmation. Zero budget blocks all
+              generation. Only the owner can approve up to 30 pieces per
+              calendar month.
+            </p>
+          </>
+        )}
+        {owner && <button className="primary">Save changes</button>}
+      </fieldset>
+      {!owner && <p>Only the owner can change these settings.</p>}
+    </form>
+  );
+}
+export function Automation({ data, page, go, reload }: Props) {
+  const [desk, set] = useState<Desk>(),
+    [busy, lock] = useState(false),
+    [message, say] = useState(""),
+    [err, fail] = useState(""),
+    [edit, open] = useState<Candidate>(),
+    [filter, select] = useState("All"),
+    [limit, more] = useState(24),
+    [period, choose] = useState(month()),
+    [search, find] = useState("");
+  const owner = data.user.role === "admin",
+    can = data.user.role !== "viewer";
+  async function refresh() {
+    try {
+      set(await api("creative"));
+    } catch (e) {
+      fail((e as Error).message);
+    }
+  }
+  useEffect(() => {
+    void refresh();
+  }, [data]);
+  const notice = (
+    <>
+      {err && <div role="alert">{err}</div>}
+      {message && (
+        <p role="status" className="acToast">
+          {message}
+        </p>
+      )}
+    </>
+  );
+  async function act(action: string, item?: Candidate, extra: object = {}) {
+    if (busy) return;
+    lock(true);
+    fail("");
+    say("");
+    try {
+      const res = await api("creative", {
+        action,
+        id: item?.id,
+        rev: item?.rev,
+        ...extra,
+      });
+      await refresh();
+      if (action === "approve" || action === "collect") await reload();
+      open(undefined);
+      say(res.message);
+      window.scrollTo(0, 0);
+    } catch (e) {
+      fail((e as Error).message);
+      window.scrollTo(0, 0);
+    } finally {
+      lock(false);
+    }
+  }
+  if (!desk) return err ? notice : <p>Loading production queue…</p>;
+  const { rules: r, items, runs } = desk;
+  const pending = items.filter((i) => i.state === "Review"),
+    held = items.filter((i) => i.state === "Reserve"),
+    today = items.filter((i) => i.day === localDay());
+  const used = monthCount(data.posts, period),
+    monthly = runs.filter((i) => i.day.startsWith(period)),
+    spent = monthly.reduce((a, b) => a + b.cost, 0);
+  const picker = (
+    <input
+      aria-label="Reporting month"
+      className="acPicker"
+      type="month"
+      value={period}
+      onChange={(e) => choose(e.target.value || month())}
+    />
+  );
+  const planButton = can && (
+    <button className="primary" onClick={() => act("plan")}>
+      <Sparkles />
+      Plan today’s briefs
+    </button>
+  );
+  const collectButton = owner && (
+    <button onClick={() => act("collect")} disabled={!desk.key}>
+      <RefreshCw />
+      Check results
+    </button>
+  );
+  const inbox = page === "Approval Inbox",
+    reserve = page === "Content Reserve";
+  const matches = items.filter(
+    (i) =>
+      (inbox
+        ? i.state === "Review"
+        : reserve
+          ? i.state === "Reserve"
+          : filter === "All" || i.state === filter) &&
+      [i.title, i.caption, i.kind]
+        .join(" ")
+        .toLowerCase()
+        .includes(search.toLowerCase()),
+  );
+  function generate(i: Candidate) {
+    const rate = modelFor(i.kind, r);
+    if (!desk!.key || !data.storage || !r.budget) {
+      go("Integrations");
+      return;
+    }
+    if (
+      confirm(
+        "Submit a paid " +
+          rate.model +
+          " text prompt to WaveSpeed? Estimated " +
+          usd(rate.cost) +
+          ". The current file stays in Media library.",
+      )
+    )
+      act("generate", i);
+  }
+  const performance = page === "AI Performance";
+  const monthItems = items.filter((i) => i.day.startsWith(period));
+  return (
+    <div className="acDesk">
+      {notice}
+      <fieldset disabled={busy} aria-busy={busy}>
+        {page === "Command Centre" ? (
+          <>
+            <section className="acHero">
+              <div>
+                <small>DAILY PRODUCTION · MYT</small>
+                <h2>
+                  {r.images} images &nbsp;·&nbsp; {r.videos} videos
+                </h2>
+                <p>
+                  {today.length} candidates created today ·{" "}
+                  {r.active
+                    ? "Daily generation enabled"
+                    : "Paid automation paused"}
+                </p>
+              </div>
+              <div className="acActions">
+                {planButton}
+                <button onClick={() => go("Automation Rules")}>
+                  Edit rules
+                </button>
+              </div>
+            </section>
+            <div className="acGrid">
+              {[
+                ["Approval Inbox", pending.length, Inbox],
+                ["Content Reserve", held.length, Archive],
+                [
+                  "Calendar",
+                  monthCount(data.posts, month()) + " / 30",
+                  CalendarCheck,
+                ],
+              ].map(([name, n, Icon]: any) => (
+                <button
+                  className="box acStat"
+                  key={name}
+                  onClick={() => go(name)}
+                >
+                  <Icon />
+                  <strong>{n}</strong>
+                  {name === "Calendar" ? "Approved this month" : name}
+                  <ArrowRight />
+                </button>
+              ))}
+            </div>
+            <section className="box">
+              <div className="row between">
+                <h2>Production queue</h2>
+                {collectButton}
+              </div>
+              <p>
+                Plan briefs without spending credits. Review the prompts in
+                Content Planner, generate a new asset or attach existing
+                footage.
+              </p>
+              {[
+                "Draft",
+                "Generating",
+                "Review",
+                "Reserve",
+                "Failed",
+                "Rejected",
+              ].map((s) => (
+                <div className="acLine" key={s}>
+                  <b>{s}</b>
+                  <progress
+                    max={items.length || 1}
+                    value={items.filter((i) => i.state === s).length}
+                  />
+                  <b>{items.filter((i) => i.state === s).length}</b>
+                </div>
+              ))}
+              <div className="acActions">
+                <button onClick={() => go("Content Planner")}>
+                  Open planner →
+                </button>
+                <button onClick={() => go("Integrations")}>
+                  Check connections →
+                </button>
+              </div>
+            </section>
+          </>
+        ) : page === "Integrations" ? (
+          <section className="box">
+            <h2>Production connections</h2>
+            {(
+              [
+                ["Neon PostgreSQL", true],
+                ["Private Vercel Blob", data.storage],
+                ["WaveSpeed · WAVESPEED_API_KEY", desk.key],
+                ["Daily scheduler · CRON_SECRET", desk.cron],
+                ["Generation budget", r.budget > 0],
+              ] as const
+            ).map(([key, ready]) => (
+              <div className="acLine" key={key}>
+                <b>{key}</b>
+                <span>{ready ? "Configured" : "Setup needed"}</span>
+              </div>
+            ))}
+            <p>
+              Add missing secrets under Production in Vercel, then redeploy. Use
+              a random scheduler secret. Never paste credentials into creative
+              briefs. Configuration checks only confirm presence.
+            </p>
+            <div className="acActions">
+              {owner && (
+                <a
+                  target="_blank"
+                  rel="noreferrer"
+                  href="https://vercel.com/johnnykhr/aces8_studio/settings/environment-variables"
+                >
+                  Vercel settings ↗
+                </a>
+              )}
+              <button onClick={() => go("Automation Rules")}>
+                Automation Rules →
+              </button>
+            </div>
+          </section>
+        ) : ["Brand Kit", "Social Accounts", "Automation Rules"].includes(
+            page,
+          ) ? (
+          <Setup
+            key={desk.version}
+            page={page}
+            owner={owner}
+            rules={r}
+            save={(rules) =>
+              act("rules", undefined, { rules, version: desk.version })
+            }
+          />
+        ) : performance || page === "Generation Costs" ? (
+          <section className="box">
+            <div className="row between">
+              <h2>
+                {performance ? "Creative outcomes" : "Estimated spend · USD"}
+              </h2>
+              {picker}
+            </div>
+            {performance ? (
+              <>
+                <p>
+                  {used} / 30 calendar slots filled. Outcomes below follow
+                  candidates created in the selected month.
+                </p>
+                {["Image", "Video"].map((kind) => {
+                  const group = monthItems.filter((i) => i.kind === kind);
+                  const approved = group.filter((i) => i.state === "Approved");
+                  return (
+                    <div key={kind} className="acLine">
+                      <b>{kind}</b>
+                      <span>
+                        {approved.length} of {group.length} approved ·{" "}
+                        {group.filter((i) => i.state === "Rejected").length}{" "}
+                        rejected ·{" "}
+                        {data.posts
+                          .filter((p) =>
+                            approved.some((i) => i.postid === p.id),
+                          )
+                          .reduce(
+                            (n, p) => n + Number(p.history.at(-1)?.views || 0),
+                            0,
+                          )}{" "}
+                        recorded views
+                      </span>
+                    </div>
+                  );
+                })}
+              </>
+            ) : (
+              <>
+                <p>
+                  {usd(spent)} estimated across {monthly.length} attempts.
+                  Current monthly cap {usd(r.budget * 1000)}. Failed and
+                  uncertain submissions count toward the limit. Check provider
+                  invoices for actual charges.
+                </p>
+                <progress max={r.budget * 1000 || 1} value={spent} />
+                {monthly.map((v, i) => (
+                  <div className="acLine" key={i}>
+                    <b>
+                      {v.day} · {v.model}
+                    </b>
+                    <span>
+                      {v.status} · {usd(v.cost)}
+                    </span>
+                  </div>
+                ))}
+              </>
+            )}
+          </section>
+        ) : edit || page === "Creative Studio" ? (
+          can ? (
+            <Editor
+              key={edit?.id || message}
+              initial={edit}
+              data={data}
+              items={items}
+              cancel={edit ? () => open(undefined) : undefined}
+              save={(brief) =>
+                act("save", edit, {
+                  brief: {
+                    ...brief,
+                    prompt: brief.prompt.trim() || brief.title + " · reuse",
+                  },
+                })
+              }
+            />
+          ) : (
+            <p>Ask an editor to create a candidate.</p>
+          )
+        ) : (
+          <>
+            <div className="acToolbar">
+              <input
+                placeholder="Find a candidate"
+                aria-label="Search candidates"
+                value={search}
+                onChange={(e) => find(e.target.value)}
+              />
+              {!inbox && !reserve && (
+                <>
+                  <select
+                    aria-label="Filter by status"
+                    value={filter}
+                    onChange={(e) => select(e.target.value)}
+                  >
+                    {[
+                      "All",
+                      "Draft",
+                      "Generating",
+                      "Review",
+                      "Reserve",
+                      "Approved",
+                      "Rejected",
+                      "Failed",
+                    ].map((s) => (
+                      <option key={s}>{s}</option>
+                    ))}
+                  </select>
+                  {planButton}
+                  {collectButton}
+                </>
+              )}
+            </div>
+            {inbox && <Monthly data={data} go={go} />}
+            {reserve && (
+              <p>
+                Bring an idea back for review or revise its proposed date.
+                Nothing here is scheduled.
+              </p>
+            )}
+            {!matches.length && (
+              <section className="box acEmpty">
+                <Inbox />
+                <h2>
+                  {search || filter !== "All"
+                    ? "No matches"
+                    : inbox
+                      ? "All caught up"
+                      : reserve
+                        ? "No saved candidates yet"
+                        : "Your planner is empty"}
+                </h2>
+                <p>
+                  {inbox
+                    ? "Finished files arrive here for approval."
+                    : reserve
+                      ? "Use Save for later to keep candidates for another month."
+                      : "Plan today’s briefs or create a candidate with your own footage."}
+                </p>
+                <button
+                  onClick={() =>
+                    go(inbox || reserve ? "Content Planner" : "Creative Studio")
+                  }
+                >
+                  {inbox || reserve ? "Open planner" : "Open Creative Studio"} →
+                </button>
+              </section>
+            )}
+            <div className="acCards">
+              {matches.slice(0, limit).map((i) => (
+                <article className="box" key={i.id + ":" + i.rev}>
+                  <div className="acLine">
+                    <small>
+                      {i.kind} · {i.day}
+                    </small>
+                    <b className="acBadge">{i.state}</b>
+                  </div>
+                  {i.file && <Preview file={i.file} kind={i.kind} />}
+                  <h2>{i.title}</h2>
+                  <p>
+                    {i.date.replace("T", " ")} MYT · {i.channels.join(" / ")}
+                  </p>
+                  <p className="acCaption">{i.caption}</p>
+                  <details>
+                    <summary>Prompt and notes</summary>
+                    <p>{i.prompt}</p>
+                    <p>{i.note}</p>
+                  </details>
+                  {i.issue && <p role="alert">{i.issue}</p>}
+                  {i.state === "Approved" ? (
+                    <button onClick={() => go("Calendar")}>
+                      View calendar →
+                    </button>
+                  ) : (
+                    can &&
+                    i.state !== "Generating" && (
+                      <div className="acActions">
+                        {i.state === "Review" && owner && (
+                          <button
+                            className="primary"
+                            onClick={() => {
+                              if (
+                                confirm(
+                                  "Confirm rights, caption, platform eligibility and time for this piece. Add it to the Studio calendar?",
+                                )
+                              )
+                                act("approve", i, { checked: true });
+                            }}
+                          >
+                            Approve & schedule
+                          </button>
+                        )}
+                        {["Reserve", "Rejected"].includes(i.state) && (
+                          <button onClick={() => act("restore", i)}>
+                            Restore
+                          </button>
+                        )}
+                        <button
+                          onClick={() => {
+                            open(i);
+                            say("");
+                            fail("");
+                            window.scrollTo(0, 0);
+                          }}
+                        >
+                          Revise
+                        </button>
+                        {owner && i.state !== "Rejected" && (
+                          <button onClick={() => generate(i)}>
+                            {i.file ? "Regenerate" : "Generate"} ·{" "}
+                            {usd(modelFor(i.kind, r).cost)}
+                          </button>
+                        )}
+                        {!["Reserve", "Rejected"].includes(i.state) && (
+                          <button onClick={() => act("reserve", i)}>
+                            Save for later
+                          </button>
+                        )}
+                        {i.state !== "Rejected" && (
+                          <button
+                            onClick={() => {
+                              const note = prompt(
+                                "Why reject this piece? Optional feedback",
+                                i.note,
+                              );
+                              if (note !== null) act("reject", i, { note });
+                            }}
+                          >
+                            Reject
+                          </button>
+                        )}
+                      </div>
+                    )
+                  )}
+                </article>
+              ))}
+            </div>
+            {matches.length > limit && (
+              <button onClick={() => more(limit + 24)}>
+                Show more · {matches.length - limit} remaining
+              </button>
+            )}
+          </>
+        )}
+      </fieldset>
+    </div>
+  );
+}

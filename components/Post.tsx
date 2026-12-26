@@ -68,7 +68,7 @@ export function Editor({
                 Edit post
               </button>
             )}
-            {edit && p.status === "In review" && (
+            {edit && data.user.role === "admin" && p.status === "In review" && (
               <button
                 disabled={busy}
                 onClick={() => save({ ...p, status: "Approved" })}
