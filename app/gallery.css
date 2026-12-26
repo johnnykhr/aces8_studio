@@ -1,18 +1,16 @@
 .library .mediaTop,
-.mediaInfo,
 .mediaDialog .mediaTop {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
-.mediaPanel p,
-.mediaInfo p {
+.mediaPanel p {
   margin: 4px 0 0;
 }
 .mediaPanel [role="status"] {
   color: #096d59;
-  margin-top: 12px;
+  margin-top: 7px;
 }
 .mediaFilters,
 .mediaUpload {
@@ -49,27 +47,115 @@
   height: 43px;
   border-radius: 12px;
 }
-.mediaCount {
-  font-weight: 600;
-  font-size: 13px;
-  color: #415774;
-  margin: 21px 3px 10px;
+main:has(.library) {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 28px);
 }
-.mediaGrid {
+.wrap:has(.library) {
+  margin: 0;
+  flex: 1;
+  min-height: 0;
+  padding: 18px 2%;
+  display: flex;
+  flex-direction: column;
+}
+.library {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 12px;
+}
+.library .mediaPanel {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(255px, 100%), 1fr));
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  margin-top: 12px;
+  border-radius: 15px;
+}
+.mediaPanel .mediaTop {
+  display: contents;
+}
+.mediaPanel .mediaTop > button {
+  grid-column: 3;
+  grid-row: 1;
+}
+.mediaPanel h2 {
+  font-size: 14px;
+  white-space: nowrap;
+}
+.mediaPanel .mediaTop p {
+  font-size: 11px;
+  margin-top: 2px;
+}
+.mediaPanel .mediaFilters {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+  grid-template-columns: 1.6fr 1fr 1fr;
+  gap: 8px;
+}
+.mediaPanel .mediaUpload,
+.mediaPanel [role="status"] {
+  grid-column: 1/-1;
+  margin: 0;
+}
+/* Size the grid from the space left below the controls. */
+.mediaGrid {
+  --gap: 10px;
+  flex: 1;
+  min-height: 0;
+  max-height: 100%;
+  container-type: size;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  scrollbar-color: #89a1b9 transparent;
+}
+.mediaTiles {
+  /* Largest square across layouts that fit at least fifteen items. */
+  --w: calc(100cqw + var(--gap));
+  --h: calc(100cqh + var(--gap));
+  --pitch: max(
+    min(var(--w) / 8, var(--h) / 2),
+    min(var(--w) / 5, var(--h) / 3),
+    min(var(--w) / 4, var(--h) / 4),
+    min(var(--w) / 3, var(--h) / 5),
+    min(var(--w) / 2, var(--h) / 8)
+  );
+  --side: calc(var(--pitch) - var(--gap) - 0.15px);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(1px, var(--side)), 1fr));
+  gap: var(--gap);
   align-items: start;
-  gap: 17px;
 }
 .mediaCard {
+  max-width: max(1px, var(--side));
+  width: 100%;
+  justify-self: center;
+}
+.mediaGrid:focus-visible {
+  outline: 2px solid #227ace;
+}
+.mediaGrid:empty {
+  display: none;
+}
+.mediaCard {
+  aspect-ratio: 1;
+  position: relative;
   background: #ffffffed;
-  border-radius: 19px;
+  border-radius: 13px;
   overflow: hidden;
   border: 1px solid white;
   box-shadow: 0 5px 14px #10355c0d;
   min-width: 0;
 }
 .mediaOpen {
+  height: 100%;
   display: block;
   position: relative;
   width: 100%;
@@ -90,7 +176,7 @@
   color: white;
 }
 .mediaOpen .mediaArt {
-  aspect-ratio: 4/5;
+  height: 100%;
 }
 .mediaArt img,
 .mediaArt video {
@@ -100,66 +186,116 @@
   display: block;
   min-width: 0;
 }
-.mediaFormat,
-.mediaOpen > svg,
-.mediaPlay {
-  background: #05142ca8;
+.mediaOverlay,
+.mediaDownload {
   position: absolute;
+  opacity: 0;
   color: white;
-  backdrop-filter: blur(9px);
-  border: 1px solid #ffffff33;
+  pointer-events: none;
 }
-.mediaFormat {
-  top: 12px;
-  left: 12px;
-  font-size: 10px;
-  letter-spacing: 0.9px;
-  text-transform: uppercase;
-  padding: 5px 9px;
-  border-radius: 18px;
+.mediaOverlay {
+  inset: 0;
+  text-align: left;
+  background: linear-gradient(180deg, #0311254d, transparent 30%, #020b1be8);
 }
-.mediaOpen > svg {
-  top: 12px;
-  right: 12px;
+.mediaCaption {
+  position: absolute;
+  bottom: 9px;
+  left: 10px;
+  right: 10px;
+  font-size: 12px;
+}
+.mediaCaption b {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  margin-bottom: 6px;
+}
+.mediaCaption span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #f2f6fc;
+}
+.mediaCaption svg {
+  width: 13px;
+  height: 13px;
+}
+.mediaDownload,
+.mediaFormat,
+.mediaPlay {
+  position: absolute;
+  background: #081429a6;
+  border: 1px solid #ffffff42;
+  color: white;
+  backdrop-filter: blur(6px);
+}
+.mediaDownload {
+  right: 7px;
+  top: 7px;
   padding: 7px;
-  width: 32px;
-  height: 32px;
   border-radius: 10px;
 }
+.mediaDownload svg {
+  width: 16px;
+  height: 16px;
+}
+.mediaDownload:hover,
+.mediaDownload:focus-visible {
+  background: #153b67;
+}
+.mediaFormat {
+  top: 8px;
+  left: 8px;
+  padding: 4px 7px;
+  text-transform: uppercase;
+  font-size: 10px;
+  border-radius: 15px;
+}
 .mediaPlay {
+  padding: 8px;
   border-radius: 50%;
-  padding: 14px;
 }
-.mediaInfo {
-  padding: 14px 10px 12px 15px;
+.mediaCard:is(:hover, :focus-within) :is(.mediaOverlay, .mediaDownload) {
+  opacity: 1;
 }
-.mediaInfo div {
-  min-width: 0;
+.mediaCard:is(:hover, :focus-within) .mediaDownload {
+  pointer-events: auto;
 }
-.mediaInfo b,
-.mediaInfo p {
+@media (prefers-reduced-motion: no-preference) {
+  .mediaOverlay,
+  .mediaDownload {
+    transition: opacity 0.17s ease;
+  }
+}
+.mediaDialog small {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: #c2d4ea;
+  margin-top: 3px;
 }
-.mediaInfo p {
+.mediaDialog details {
+  margin: 0 14px 9px;
   font-size: 12px;
 }
-.mediaInfo a {
-  padding: 9px;
-  color: #1b4a72;
-}
-.mediaCard details {
-  border-top: 1px solid #dfe6ef;
-  padding: 11px 15px;
-  font-size: 12px;
-  color: #425876;
-}
-.mediaCard summary {
-  padding: 0;
-  font-weight: 600;
+.mediaDialog summary {
   cursor: pointer;
+  padding: 0;
+  color: #dceaff;
+}
+.mediaDialog form {
+  background: #f3f7fc;
+  color: #16233e;
+  border-radius: 12px;
+  margin-top: 10px;
+  padding: 12px;
+}
+.mediaDialog form label {
+  margin: 0 0 8px;
+}
+.mediaDialog:has(details[open]) .mediaArt {
+  display: none;
 }
 dialog.mediaDialog {
   background: #0c172a;
@@ -198,35 +334,81 @@ dialog.mediaDialog {
     transform: scale(1.035);
   }
 }
-@media (max-width: 760px) {
-  .mediaFilters {
-    grid-template-columns: 1fr 1fr;
+
+@media (max-width: 1160px) {
+  .mediaPanel .mediaTop p {
+    display: none;
   }
-  .mediaFilters > div {
+  .mediaPanel .mediaFilters {
+    grid-template-columns: 1.25fr 1fr 1fr;
+  }
+  .mediaPanel .primary {
+    font-size: 12px;
+    padding: 11px;
+  }
+}
+@media (max-height: 740px) {
+  .wrap:has(.library) {
+    padding-block: 10px;
+  }
+  .library {
+    gap: 8px;
+  }
+  .library .mediaPanel {
+    margin-top: 7px;
+    padding-block: 6px;
+  }
+}
+@media (max-width: 760px) {
+  .library .mediaPanel {
+    grid-template-columns: 1fr auto;
+    gap: 6px;
+    padding: 7px;
+    margin-top: 7px;
+  }
+  .mediaPanel .mediaTop > button {
+    grid-column: 2;
+    padding: 7px 10px;
+  }
+  .mediaPanel .mediaFilters {
+    grid-row: 2;
     grid-column: 1/-1;
+    grid-template-columns: 1.25fr 1fr 1fr;
+    gap: 5px;
+  }
+  .mediaFilters :is(input, select) {
+    height: 35px;
+    font-size: 12px;
+    padding: 4px;
+    border-radius: 8px;
+  }
+  .mediaFilters svg {
+    display: none;
   }
   .mediaUpload {
     grid-template-columns: 1fr;
+    padding: 8px;
+    gap: 4px;
   }
   .mediaGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    --gap: 6px;
   }
-  .mediaInfo {
-    padding: 10px;
-    gap: 2px;
+  .mediaCaption {
+    font-size: 10px;
+    left: 5px;
+    right: 5px;
+    bottom: 5px;
   }
-  .mediaInfo a {
-    padding: 3px;
+  .mediaCaption b {
+    margin-bottom: 2px;
   }
-  .mediaInfo b {
-    font-size: 12px;
+  .mediaFormat {
+    display: none;
   }
-  .mediaCard details {
-    padding: 10px;
-  }
-  .mediaPanel .mediaTop {
-    flex-wrap: wrap;
+  .mediaDownload {
+    top: 3px;
+    right: 3px;
+    padding: 5px;
   }
   .mediaDialog .mediaTop {
     padding: 6px;
@@ -234,4 +416,30 @@ dialog.mediaDialog {
   .mediaDialog button {
     padding: 8px;
   }
+  .wrap:has(.library) {
+    padding: 10px;
+  }
+  .library {
+    gap: 7px;
+  }
+}
+@media (max-width: 730px) {
+  main:has(.library) {
+    height: calc(100dvh - 14px);
+  }
+}
+@media (max-height: 500px) {
+  main:has(.library) {
+    min-height: 500px;
+  }
+}
+main:has(.mediaUpload),
+main:has(.library):has([role="alert"]) {
+  height: auto;
+  min-height: calc(100dvh - 28px);
+}
+.library:has(.mediaUpload) .mediaGrid,
+.wrap:has([role="alert"]) .mediaGrid {
+  flex: none;
+  height: 60dvh;
 }

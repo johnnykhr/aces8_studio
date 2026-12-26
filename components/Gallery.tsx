@@ -130,7 +130,8 @@ export function Files({ data, reload, report }: Props) {
         <div className="mediaTop">
           <div>
             <h2>
-              <FolderOpen /> Shared files
+              <FolderOpen /> {files.length}{" "}
+              {files.length === 1 ? "file" : "files"}
             </h2>
             <p>
               {data.storage
@@ -266,9 +267,6 @@ export function Files({ data, reload, report }: Props) {
           <option key={f}>{f}</option>
         ))}
       </datalist>
-      <p className="mediaCount">
-        {files.length} {files.length === 1 ? "file" : "files"}
-      </p>
       {!files.length && (
         <section className="box">
           {data.files.length
@@ -276,73 +274,43 @@ export function Files({ data, reload, report }: Props) {
             : "Your private files will appear here."}
         </section>
       )}
-      <div className="mediaGrid">
-        {files.map((f) => (
-          <article className="mediaCard" key={f.id}>
-            <button
-              className="mediaOpen"
-              aria-label={"Preview " + f.name}
-              onClick={() => open(f.id)}
-            >
-              <Media file={f} />
-              <span className="mediaFormat">{f.ext || kind(f)}</span>
-              <Expand />
-            </button>
-            <div className="mediaInfo">
-              <div>
-                <b title={f.name}>{f.name}</b>
-                <p title={f.folder}>
-                  {f.folder} · {size(f)}
-                </p>
-              </div>
+      <div
+        className="mediaGrid"
+        tabIndex={0}
+        role="region"
+        aria-label="Media thumbnails"
+        key={JSON.stringify([folder, search, type])}
+      >
+        <div className="mediaTiles">
+          {files.map((f) => (
+            <article className="mediaCard" key={f.id}>
+              <button
+                className="mediaOpen"
+                aria-label={"Preview " + f.name}
+                onClick={() => open(f.id)}
+              >
+                <Media file={f} />
+                <span className="mediaOverlay">
+                  <span className="mediaFormat">{f.ext || kind(f)}</span>
+                  <span className="mediaCaption">
+                    <b title={f.name}>{f.name}</b>
+                    <span>
+                      <Expand /> Preview
+                    </span>
+                  </span>
+                </span>
+              </button>
               <a
+                className="mediaDownload"
+                title={"Download " + f.name}
                 href={"/api/download/" + f.id}
                 aria-label={"Download " + f.name}
               >
                 <Download />
               </a>
-            </div>
-            {edit && (
-              <details>
-                <summary>Move or rename</summary>
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    const form = e.currentTarget;
-                    try {
-                      await api("move", {
-                        ...Object.fromEntries(new FormData(form)),
-                        id: f.id,
-                      });
-                      form.closest("details")?.removeAttribute("open");
-                      choose("");
-                      find("");
-                      say("");
-                      await reload();
-                    } catch (err) {
-                      report(String(err));
-                    }
-                  }}
-                >
-                  <label>
-                    File name
-                    <input required name="name" defaultValue={f.name} />
-                  </label>
-                  <label>
-                    Folder path
-                    <input
-                      name="folder"
-                      required
-                      list="mediaFolders"
-                      defaultValue={f.folder}
-                    />
-                  </label>
-                  <button className="primary">Save</button>
-                </form>
-              </details>
-            )}
-          </article>
-        ))}
+            </article>
+          ))}
+        </div>
       </div>
       <dialog
         ref={dialog}
@@ -351,6 +319,7 @@ export function Files({ data, reload, report }: Props) {
         onClose={() => open("")}
         onKeyDown={(e) => {
           if (
+            e.target instanceof HTMLInputElement ||
             e.target instanceof HTMLVideoElement ||
             e.target instanceof HTMLAudioElement
           )
@@ -362,11 +331,55 @@ export function Files({ data, reload, report }: Props) {
         {selected && (
           <>
             <div className="mediaTop">
-              <b>{selected.name}</b>
+              <div>
+                <b>{selected.name}</b>
+                <small>{selected.folder}</small>
+              </div>
               <button aria-label="Close preview" onClick={() => open("")}>
                 <X />
               </button>
             </div>
+            {edit && (
+              <details key={selected.id}>
+                <summary>Move or rename</summary>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const form = e.currentTarget;
+                    try {
+                      await api("move", {
+                        ...Object.fromEntries(new FormData(form)),
+                        id: selected.id,
+                      });
+                      form.closest("details")?.removeAttribute("open");
+                      choose("");
+                      find("");
+                      say("");
+                      open("");
+                      await reload();
+                    } catch (err) {
+                      open("");
+                      report(String(err));
+                    }
+                  }}
+                >
+                  <label>
+                    File name
+                    <input required name="name" defaultValue={selected.name} />
+                  </label>
+                  <label>
+                    Folder path
+                    <input
+                      name="folder"
+                      required
+                      list="mediaFolders"
+                      defaultValue={selected.folder}
+                    />
+                  </label>
+                  <button className="primary">Save</button>
+                </form>
+              </details>
+            )}
             <Media key={active} file={selected} large />
             <div className="mediaTop">
               <div>
