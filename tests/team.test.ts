@@ -43,6 +43,20 @@ test("owner setup, invitations, permissions, conflicting edits and revocation", 
   );
   const sign = await call("login", user);
   assert.ok(sign.cookie);
+  assert.equal((await call("profile", { name: "Test" })).status, 401);
+  for (const name of ["   ", "a".repeat(61), "a\nb"]) {
+    assert.equal((await call("profile", { name }, owner.cookie)).status, 400);
+  }
+  assert.equal(
+    (await call("profile", { name: "  Johnny  " }, owner.cookie)).status,
+    200,
+  );
+  const again = await call("login", user);
+  const after = (await call("workspace", undefined, again.cookie)).body;
+  assert.equal(after.user.name, "Johnny");
+  assert.equal(after.user.email, user.email);
+  assert.equal(after.team[0].name, "Johnny");
+  assert.match(after.log[0], /Changed username to Johnny/);
   const change = {
     version: 0,
     message: "Task created",
@@ -59,6 +73,21 @@ test("owner setup, invitations, permissions, conflicting edits and revocation", 
     };
     const login = await call("activate", credentials);
     assert.ok(login.cookie);
+    assert.equal(
+      (await call("profile", { id: "owner", name: "Other" }, login.cookie))
+        .status,
+      400,
+    );
+    assert.equal(
+      (await call("profile", { name: "新名字" }, login.cookie)).status,
+      200,
+    );
+    const team = (await call("workspace", undefined, owner.cookie)).body.team;
+    assert.equal(
+      team.find((u: any) => u.email === member.email).name,
+      "新名字",
+    );
+    assert.equal(team.find((u: any) => u.id === "owner").name, "Johnny");
     assert.equal((await call("activate", credentials)).status, 401);
     assert.equal((await call("invite", member, login.cookie)).status, 403);
     assert.equal(

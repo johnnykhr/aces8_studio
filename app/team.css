@@ -96,3 +96,19 @@ dialog {
     white-space: nowrap;
   }
 }
+.profile label {
+  max-width: 420px;
+}
+.profile p {
+  overflow-wrap: anywhere;
+}
+.profile .actions {
+  align-items: center;
+  gap: 12px;
+}
+.profile [role="status"] {
+  color: #116646;
+}
+button.avatar {
+  padding: 0;
+}
