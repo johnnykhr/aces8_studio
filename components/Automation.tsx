@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import {
   ArrowRight,
   CalendarCheck,
+  X,
   ImageIcon,
   Video,
   Sparkles,
@@ -506,11 +507,131 @@ function Setup({
     </form>
   );
 }
+type Decision = {
+  item: Candidate;
+  action: "approve" | "reject" | "generate";
+  quote?: string;
+};
+function DecisionDialog({
+  decision,
+  dismiss,
+  submit,
+}: {
+  decision: Decision;
+  dismiss: () => void;
+  submit: (extra: object) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [checked, check] = useState(false);
+  const { item, action, quote } = decision;
+  const approval = action === "approve",
+    rejection = action === "reject";
+  useEffect(() => {
+    const d = dialog.current!;
+    d.showModal();
+    return () => d.close();
+  }, []);
+  return (
+    <dialog
+      className="acDecision"
+      ref={dialog}
+      aria-labelledby="decisionTitle"
+      onCancel={dismiss}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (approval && !checked) return;
+          const extra = approval
+            ? { checked }
+            : rejection
+              ? { note: new FormData(e.currentTarget).get("note") }
+              : {};
+          dialog.current?.close();
+          submit(extra);
+        }}
+      >
+        <div className="acLine">
+          <h2 id="decisionTitle">
+            {approval
+              ? "Review before scheduling"
+              : rejection
+                ? "Reject this post?"
+                : "Confirm paid generation"}
+          </h2>
+          <button type="button" aria-label="Close dialog" onClick={dismiss}>
+            <X />
+          </button>
+        </div>
+        <div className="acReviewBody">
+          {item.file && <Preview file={item.file} kind={item.kind} />}
+          <div>
+            <h3>{item.title}</h3>
+            <div className="acReviewDate">
+              <CalendarCheck />
+              {item.date.replace("T", " ")} MYT
+            </div>
+            <p>{item.channels.join(" · ")}</p>
+            <p className="acCaption">{item.caption}</p>
+            {item.note && <small>{item.note}</small>}
+          </div>
+        </div>
+        {approval ? (
+          <>
+            <p>
+              This adds the post to the Studio calendar. Publishing to social
+              channels is a separate step.
+            </p>
+            <label className="acClearance">
+              <input
+                type="checkbox"
+                required
+                checked={checked}
+                onChange={(e) => check(e.target.checked)}
+              />
+              I’ve verified media rights, platform eligibility, the caption and
+              posting time.
+            </label>
+          </>
+        ) : rejection ? (
+          <label>
+            Reason for rejection (optional)
+            <textarea
+              name="note"
+              rows={3}
+              maxLength={500}
+              defaultValue={item.note}
+            />
+          </label>
+        ) : (
+          <p>{quote}</p>
+        )}
+        <div className="acActions">
+          <button type="button" onClick={dismiss}>
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className={rejection ? "acDanger" : "primary"}
+            disabled={approval && !checked}
+          >
+            {approval
+              ? "Approve & schedule"
+              : rejection
+                ? "Reject post"
+                : "Generate with WaveSpeed"}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
 export function Automation({ data, page, go, reload, queue }: Props) {
   const { desk, refresh } = queue,
     [busy, lock] = useState(false),
     [message, say] = useState(""),
     [err, fail] = useState(""),
+    [decision, decide] = useState<Decision>(),
     [edit, open] = useState<Candidate>(),
     [filter, select] = useState("All"),
     [limit, more] = useState(24),
@@ -609,22 +730,28 @@ export function Automation({ data, page, go, reload, queue }: Props) {
       go("Integrations");
       return;
     }
-    if (
-      confirm(
-        "Submit a paid " +
-          rate.model +
-          " text prompt to WaveSpeed? Estimated " +
-          usd(rate.cost) +
-          ". The current file stays in Media library.",
-      )
-    )
-      act("generate", i);
+    decide({
+      action: "generate",
+      item: i,
+      quote: `Send this prompt to WaveSpeed using ${rate.model}? Estimated cost ${usd(rate.cost)}. The existing file stays in the Media library.`,
+    });
   }
+  const planner = page === "Content Planner";
   const performance = page === "AI Performance";
   const monthItems = items.filter((i) => i.day.startsWith(period));
   return (
     <div className="acDesk">
       {notice}
+      {decision && (
+        <DecisionDialog
+          decision={decision}
+          dismiss={() => decide(undefined)}
+          submit={(extra) => {
+            decide(undefined);
+            void act(decision.action, decision.item, extra);
+          }}
+        />
+      )}
       <fieldset disabled={busy} aria-busy={busy}>
         {page === "Command Centre" ? (
           <>
@@ -656,6 +783,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                   "Calendar",
                   monthCount(data.posts, month()) + " / 30",
                   CalendarCheck,
+                  X,
                 ],
               ].map(([name, n, Icon]: any) => (
                 <button
@@ -905,27 +1033,33 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                 </button>
               </section>
             )}
-            <div className="acCards">
+            <div className={planner ? "acCards acList" : "acCards"}>
               {matches.slice(0, limit).map((i) => (
                 <article className="box" key={i.id + ":" + i.rev}>
-                  <div className="acLine">
-                    <small>
-                      {i.kind} · {i.day}
-                    </small>
-                    <b className="acBadge">{i.state}</b>
+                  {planner && <Preview file={i.file} kind={i.kind} />}
+                  <div className="acInfo">
+                    <div className="acLine">
+                      <small>
+                        {i.kind} · {i.day}
+                      </small>
+                      <b className="acBadge">{i.state}</b>
+                    </div>
+
+                    {!planner && i.file && (
+                      <Preview file={i.file} kind={i.kind} />
+                    )}
+                    <h2>{i.title}</h2>
+                    <p>
+                      {i.date.replace("T", " ")} MYT · {i.channels.join(" / ")}
+                    </p>
+                    <p className="acCaption">{i.caption}</p>
+                    <details>
+                      <summary>Prompt and notes</summary>
+                      <p>{i.prompt}</p>
+                      <p>{i.note}</p>
+                    </details>
+                    {i.issue && <p role="alert">{i.issue}</p>}
                   </div>
-                  {i.file && <Preview file={i.file} kind={i.kind} />}
-                  <h2>{i.title}</h2>
-                  <p>
-                    {i.date.replace("T", " ")} MYT · {i.channels.join(" / ")}
-                  </p>
-                  <p className="acCaption">{i.caption}</p>
-                  <details>
-                    <summary>Prompt and notes</summary>
-                    <p>{i.prompt}</p>
-                    <p>{i.note}</p>
-                  </details>
-                  {i.issue && <p role="alert">{i.issue}</p>}
                   {i.state === "Approved" ? (
                     <button onClick={() => go("Calendar")}>
                       View calendar →
@@ -937,14 +1071,9 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                         {i.state === "Review" && owner && (
                           <button
                             className="primary"
-                            onClick={() => {
-                              if (
-                                confirm(
-                                  "Confirm rights, caption, platform eligibility and time for this piece. Add it to the Studio calendar?",
-                                )
-                              )
-                                act("approve", i, { checked: true });
-                            }}
+                            onClick={() =>
+                              decide({ action: "approve", item: i })
+                            }
                           >
                             Approve & schedule
                           </button>
@@ -977,13 +1106,9 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                         )}
                         {i.state !== "Rejected" && (
                           <button
-                            onClick={() => {
-                              const note = prompt(
-                                "Why reject this piece? Optional feedback",
-                                i.note,
-                              );
-                              if (note !== null) act("reject", i, { note });
-                            }}
+                            onClick={() =>
+                              decide({ action: "reject", item: i })
+                            }
                           >
                             Reject
                           </button>

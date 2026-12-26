@@ -250,3 +250,168 @@
     padding: 16px;
   }
 }
+
+.acCards.acList {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.acList .box {
+  display: grid;
+  grid-template-columns: clamp(104px, 10vw, 155px) minmax(0, 1fr) minmax(
+      208px,
+      25%
+    );
+  align-items: center;
+  gap: 20px;
+  padding: 16px;
+}
+.acList .acVisual,
+.acReviewBody .acVisual {
+  margin: 0;
+  display: grid;
+  place-items: center;
+  color: white;
+  aspect-ratio: 4/5;
+}
+.acList .acVisual :is(video, img),
+.acReviewBody .acVisual :is(video, img) {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+  object-fit: contain;
+}
+.acList .acLine {
+  justify-content: flex-start;
+  gap: 10px;
+  color: #546681;
+}
+.acList h2,
+.acList p {
+  margin: 6px 0;
+}
+.acList .acCaption {
+  line-height: 1.45;
+  margin-bottom: 10px;
+}
+.acList .acActions {
+  margin: 0;
+  justify-content: flex-start;
+  gap: 4px;
+}
+.acList .acActions button {
+  padding: 8px 10px;
+}
+.acList .acActions .primary {
+  width: 100%;
+  margin-bottom: 4px;
+}
+.acDecision {
+  width: min(600px, 94vw);
+  max-height: 90dvh;
+  overflow: auto;
+  box-shadow: 0 24px 80px #08193655;
+  overflow-wrap: anywhere;
+}
+.acDecision h2,
+.acDecision h3 {
+  margin: 0;
+  letter-spacing: -0.02em;
+}
+.acDecision h2 {
+  font-size: 20px;
+}
+.acDecision .acLine {
+  flex-wrap: nowrap;
+}
+.acDecision .acLine button {
+  padding: 7px;
+}
+.acReviewBody {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  background: white;
+  border: 1px solid #dde5f1;
+  padding: 14px;
+  margin: 16px 0;
+  border-radius: 16px;
+}
+.acReviewBody .acVisual {
+  flex: 0 0 32%;
+  min-width: 0;
+}
+.acReviewBody p {
+  margin: 6px 0;
+  line-height: 1.45;
+}
+.acReviewBody small {
+  color: #526682;
+}
+.acReviewDate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  color: #126174;
+  font-size: 13px;
+  font-weight: 600;
+}
+.acDecision .acActions {
+  justify-content: flex-end;
+  border-top: 1px solid #dce4ef;
+  padding-top: 16px;
+}
+.acDecision .acClearance {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.acDesk .acClearance input[type="checkbox"] {
+  margin-top: 3px;
+  accent-color: #126174;
+  flex: none;
+}
+.acDanger {
+  color: white;
+  background: #a42739;
+}
+.acDanger:hover {
+  background: #851a2c;
+}
+@media (max-width: 1050px) {
+  .acList .box {
+    grid-template-columns: 100px minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+  }
+  .acList .acActions,
+  .acList .box > button {
+    grid-column: 1/-1;
+  }
+  .acList .acActions .primary {
+    width: auto;
+    margin: 0;
+  }
+}
+@media (max-width: 580px) {
+  .acList .box {
+    grid-template-columns: 76px minmax(0, 1fr);
+    padding: 12px;
+  }
+  .acList .acCaption {
+    font-size: 13px;
+  }
+  .acReviewBody {
+    display: block;
+  }
+  .acReviewBody .acVisual {
+    width: 116px;
+    margin: 0 auto 12px;
+  }
+  .acDecision .acActions button {
+    padding: 10px;
+  }
+}
