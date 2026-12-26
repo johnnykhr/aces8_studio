@@ -171,7 +171,7 @@ async function route(req: NextRequest) {
         q("SELECT * FROM studio_board WHERE id=1"),
         q("SELECT id,email,name,role,active FROM studio_users ORDER BY name"),
         q(
-          "SELECT id,name,folder,bytes FROM studio_files WHERE ready ORDER BY folder,name",
+          "SELECT id,name,folder,bytes,split_part(path,'.',-1) AS ext FROM studio_files WHERE ready ORDER BY folder,name",
         ),
         q("SELECT * FROM studio_events ORDER BY id DESC LIMIT 150"),
       ]);
@@ -198,9 +198,10 @@ async function route(req: NextRequest) {
     if (!write && (path.startsWith("download/") || path.startsWith("media/"))) {
       const inline = path.startsWith("media/");
       const file = (
-        await q("SELECT path,name FROM studio_files WHERE id=$1 AND ready", [
-          path.split("/")[1],
-        ])
+        await q(
+          "SELECT path,name,bytes FROM studio_files WHERE id=$1 AND ready",
+          [path.split("/")[1]],
+        )
       ).rows[0];
       if (!file) return fail("File missing", 404);
       const blob = await get(file.path, { access: "private" });
@@ -213,10 +214,34 @@ async function route(req: NextRequest) {
         mp4: "video/mp4",
         mov: "video/quicktime",
         webm: "video/webm",
+        mp3: "audio/mpeg",
       };
       if (inline) {
         const type = mime[file.path.split(".").pop()];
         if (!type) return fail("No preview", 415);
+        if (
+          req.nextUrl.searchParams.get("size") === "thumb" &&
+          type.startsWith("image/") &&
+          Number(file.bytes) <= 24000000
+        ) {
+          const sharp = (await import("sharp")).default;
+          const input = Buffer.from(
+            await new Response(blob.stream).arrayBuffer(),
+          );
+          const jpeg = await sharp(input, { limitInputPixels: 50000000 })
+            .rotate()
+            .resize(600, 750, { fit: "inside", withoutEnlargement: true })
+            .webp({ quality: 81 })
+            .toBuffer();
+          return new Response(new Uint8Array(jpeg), {
+            headers: {
+              "Content-Type": "image/webp",
+              "Cache-Control": "private,max-age=300",
+              "X-Content-Type-Options": "nosniff",
+              Vary: "Cookie",
+            },
+          });
+        }
         return new Response(blob.stream, {
           headers: {
             "Content-Type": type,

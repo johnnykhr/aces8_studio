@@ -60,7 +60,13 @@ export type User = {
   role: "admin" | "manager" | "viewer";
   active: boolean;
 };
-export type Asset = { id: string; name: string; folder: string; bytes: number };
+export type Asset = {
+  ext?: string;
+  id: string;
+  name: string;
+  folder: string;
+  bytes: number;
+};
 export type Data = z.infer<typeof records> & {
   version: number;
   user: User;

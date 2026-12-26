@@ -1,0 +1,237 @@
+.library .mediaTop,
+.mediaInfo,
+.mediaDialog .mediaTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.mediaPanel p,
+.mediaInfo p {
+  margin: 4px 0 0;
+}
+.mediaPanel [role="status"] {
+  color: #096d59;
+  margin-top: 12px;
+}
+.mediaFilters,
+.mediaUpload {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 2fr 1fr minmax(125px, 0.75fr);
+  margin-top: 17px;
+}
+.mediaUpload {
+  grid-template-columns: 1fr 1.4fr auto;
+  align-items: end;
+  padding: 16px;
+  background: #edf4fa;
+  border-radius: 16px;
+}
+.mediaUpload label {
+  margin: 0;
+  min-width: 0;
+}
+.mediaFilters > div {
+  position: relative;
+}
+.mediaFilters svg {
+  position: absolute;
+  left: 13px;
+  top: 12px;
+  color: #64758e;
+  width: 16px;
+}
+.mediaFilters input {
+  padding-left: 39px;
+}
+.mediaFilters :is(input, select) {
+  height: 43px;
+  border-radius: 12px;
+}
+.mediaCount {
+  font-weight: 600;
+  font-size: 13px;
+  color: #415774;
+  margin: 21px 3px 10px;
+}
+.mediaGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(255px, 100%), 1fr));
+  align-items: start;
+  gap: 17px;
+}
+.mediaCard {
+  background: #ffffffed;
+  border-radius: 19px;
+  overflow: hidden;
+  border: 1px solid white;
+  box-shadow: 0 5px 14px #10355c0d;
+  min-width: 0;
+}
+.mediaOpen {
+  display: block;
+  position: relative;
+  width: 100%;
+  padding: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+.mediaOpen:focus-visible {
+  outline: 3px solid #227ace;
+  outline-offset: -4px;
+}
+.mediaArt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: linear-gradient(135deg, #1a355e, #0d4754);
+  color: white;
+}
+.mediaOpen .mediaArt {
+  aspect-ratio: 4/5;
+}
+.mediaArt img,
+.mediaArt video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  min-width: 0;
+}
+.mediaFormat,
+.mediaOpen > svg,
+.mediaPlay {
+  background: #05142ca8;
+  position: absolute;
+  color: white;
+  backdrop-filter: blur(9px);
+  border: 1px solid #ffffff33;
+}
+.mediaFormat {
+  top: 12px;
+  left: 12px;
+  font-size: 10px;
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  padding: 5px 9px;
+  border-radius: 18px;
+}
+.mediaOpen > svg {
+  top: 12px;
+  right: 12px;
+  padding: 7px;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+.mediaPlay {
+  border-radius: 50%;
+  padding: 14px;
+}
+.mediaInfo {
+  padding: 14px 10px 12px 15px;
+}
+.mediaInfo div {
+  min-width: 0;
+}
+.mediaInfo b,
+.mediaInfo p {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mediaInfo p {
+  font-size: 12px;
+}
+.mediaInfo a {
+  padding: 9px;
+  color: #1b4a72;
+}
+.mediaCard details {
+  border-top: 1px solid #dfe6ef;
+  padding: 11px 15px;
+  font-size: 12px;
+  color: #425876;
+}
+.mediaCard summary {
+  padding: 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+dialog.mediaDialog {
+  background: #0c172a;
+  color: #fff;
+  border: 1px solid #ffffff25;
+  width: min(95vw, 880px);
+  padding: 0;
+  border-radius: 18px;
+  max-height: 95dvh;
+}
+.mediaDialog::backdrop {
+  background: #050e22c7;
+  backdrop-filter: blur(6px);
+}
+.mediaDialog .mediaTop {
+  padding: 9px 14px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.mediaDialog .mediaArt {
+  background: #050b15;
+  min-height: 160px;
+}
+.mediaDialog .mediaArt :is(img, video) {
+  height: 72dvh;
+  object-fit: contain;
+}
+.mediaDialog :is(button, a):hover {
+  background: #ffffff21;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mediaOpen img {
+    transition: transform 0.24s ease;
+  }
+  .mediaOpen:hover img {
+    transform: scale(1.035);
+  }
+}
+@media (max-width: 760px) {
+  .mediaFilters {
+    grid-template-columns: 1fr 1fr;
+  }
+  .mediaFilters > div {
+    grid-column: 1/-1;
+  }
+  .mediaUpload {
+    grid-template-columns: 1fr;
+  }
+  .mediaGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .mediaInfo {
+    padding: 10px;
+    gap: 2px;
+  }
+  .mediaInfo a {
+    padding: 3px;
+  }
+  .mediaInfo b {
+    font-size: 12px;
+  }
+  .mediaCard details {
+    padding: 10px;
+  }
+  .mediaPanel .mediaTop {
+    flex-wrap: wrap;
+  }
+  .mediaDialog .mediaTop {
+    padding: 6px;
+  }
+  .mediaDialog button {
+    padding: 8px;
+  }
+}
