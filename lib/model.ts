@@ -74,4 +74,5 @@ export type Data = z.infer<typeof records> & {
   files: Asset[];
   log: string[];
   storage: boolean;
+  pending?: number;
 };

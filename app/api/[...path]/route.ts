@@ -14,6 +14,7 @@ import {
 } from "../../../lib/auth";
 import { records, title } from "../../../lib/model";
 import { desk, editDesk, Notice, validateBoard } from "../../../lib/desk";
+import { notify, managePush } from "../../../lib/push";
 import { generate, collect, daily } from "../../../lib/wave";
 export const maxDuration = 180;
 export const dynamic = "force-dynamic";
@@ -67,6 +68,10 @@ async function route(req: NextRequest) {
     const token = req.cookies.get(cookie)?.value || "";
     const b = write ? await req.json() : {};
     if (write && path === "logout") {
+      await q(
+        "DELETE FROM studio_push WHERE session_hash=$1 OR (endpoint=$2 AND person IN (SELECT person FROM studio_sessions WHERE token=$1))",
+        [hash(token), typeof b.endpoint === "string" ? b.endpoint : null],
+      );
       await q("DELETE FROM studio_sessions WHERE token=$1", [hash(token)]);
       const r = json({ ok: true });
       r.cookies.delete(cookie);
@@ -139,6 +144,10 @@ async function route(req: NextRequest) {
         user.name,
         msg,
       ]);
+    if (write && path === "push") {
+      if (user.role !== "admin") return fail("Owner required", 403);
+      return json(await managePush(user.id, token, b));
+    }
     if (write && path === "profile") {
       const result = z
         .object({
@@ -170,7 +179,7 @@ async function route(req: NextRequest) {
       const {
         rows: [board],
       } = await q(`
-        SELECT content, version,
+        SELECT content, version,(SELECT count(*)::int FROM creative_jobs WHERE state='Review') AS pending,
           ARRAY(SELECT row_to_json(u) FROM
             (SELECT id,email,name,role,active FROM studio_users ORDER BY name) u) AS team,
           ARRAY(SELECT row_to_json(f) FROM
@@ -181,6 +190,7 @@ async function route(req: NextRequest) {
       return json({
         ...board.content,
         version: board.version,
+        pending: board.pending,
         user,
         team: board.team,
         files: board.files,
@@ -279,7 +289,9 @@ async function route(req: NextRequest) {
           ),
         });
       if (b.action === "collect") return json({ message: await collect() });
-      return json({ message: await editDesk(user, b) });
+      const { message, enteredReview } = await editDesk(user, b);
+      if (enteredReview) await notify("inbox", 1);
+      return json({ message });
     }
     if (path === "invite" || path === "disable") {
       if (user.role !== "admin") return fail("Administrator required", 403);
@@ -336,6 +348,17 @@ async function route(req: NextRequest) {
           409,
         );
       await event(title.parse(b.message));
+      const prior = new Set(
+        previous.content.posts
+          .filter((p: { status: string }) => p.status === "In review")
+          .map((p: { id: number }) => p.id),
+      );
+      await notify(
+        "content",
+        content.posts.filter(
+          (p) => p.status === "In review" && !prior.has(p.id),
+        ).length,
+      );
       return json({ version });
     }
     if (path === "upload") {

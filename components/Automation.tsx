@@ -22,6 +22,7 @@ import {
   localDay,
   monthCount,
   modelFor,
+  setupIssue,
   usd,
   mediaKind,
   cap,
@@ -328,18 +329,26 @@ function Editor({
   );
 }
 function Setup({
+  connections,
   rules,
   page,
   save,
   owner,
 }: {
   rules: Rules;
+  connections: { key: boolean; storage: boolean; cron: boolean };
   page: string;
   save: (r: Rules) => void;
   owner: boolean;
 }) {
   const showDialog = useDialog();
   const [r, set] = useState(rules);
+  const issue = r.active
+    ? setupIssue(connections.key, connections.storage, {
+        cron: connections.cron,
+        budget: r.budget,
+      })
+    : "";
   const change = (p: Partial<Rules>) => set({ ...r, ...p });
   const daily =
     (r.copywriter ? (r.images + r.videos) * 10 : 0) +
@@ -351,6 +360,7 @@ function Setup({
       onSubmit={(e) => {
         e.preventDefault();
         if (!r.active) return save(r);
+        if (issue) return;
         showDialog({
           kind: "billing",
           title: rules.active
@@ -515,7 +525,16 @@ function Setup({
             </p>
           </>
         )}
-        {owner && <button className="primary">Save changes</button>}
+        {owner && issue && (
+          <div role="alert">
+            {issue} Turn off daily paid generation to save other settings.
+          </div>
+        )}
+        {owner && (
+          <button disabled={!!issue} className="primary">
+            Save changes
+          </button>
+        )}
       </fieldset>
       {!owner && <p>Only the owner can change these settings.</p>}
     </form>
@@ -769,7 +788,17 @@ export function Automation({ data, page, go, reload, queue }: Props) {
       });
       await Promise.all([
         refresh(true),
-        action === "approve" || action === "collect" ? reload() : undefined,
+        [
+          "approve",
+          "collect",
+          "save",
+          "reject",
+          "restore",
+          "reserve",
+          "generate",
+        ].includes(action)
+          ? reload()
+          : undefined,
       ]);
       open(undefined);
       decide(undefined);
@@ -1047,6 +1076,11 @@ export function Automation({ data, page, go, reload, queue }: Props) {
           ) ? (
           <Setup
             key={desk.version}
+            connections={{
+              key: desk.key,
+              storage: data.storage,
+              cron: desk.cron,
+            }}
             page={page}
             owner={owner}
             rules={r}

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { notify } from "./push";
 import { put } from "@vercel/blob";
 import { query as q, transaction } from "./database";
 import { batch, config, Notice } from "./desk";
@@ -7,6 +8,7 @@ import {
   type Brief,
   localDay,
   modelFor,
+  setupIssue,
 } from "./creative";
 const endpoint = "https://api.wavespeed.ai/api/v3/";
 async function wave(path: string, body?: object) {
@@ -81,14 +83,14 @@ async function finish(
   issue: string,
   file?: { path: string; bytes: number },
 ) {
-  await transaction(async (db) => {
+  return transaction(async (db) => {
     const row = (
       await db(
         "UPDATE creative_runs SET status=$2 WHERE id=$1 AND status IN ('Submitting','Pending') RETURNING job",
         [run, status],
       )
     ).rows[0];
-    if (!row) return;
+    if (!row) return false;
     if (file)
       await db(
         "INSERT INTO studio_files(id,person,path,name,folder,bytes,ready) VALUES($1,(SELECT id FROM studio_users WHERE role='admin' AND active LIMIT 1),$2,$3,$4,$5,true)",
@@ -104,11 +106,15 @@ async function finish(
       "UPDATE creative_jobs SET state=$2,issue=$3,rev=rev+1,brief=CASE WHEN $4::text IS NULL THEN brief ELSE jsonb_set(brief,'{file}',to_jsonb($4::text)) END WHERE run=$1",
       [run, file ? "Review" : "Failed", issue, file ? run : null],
     );
+    return true;
   });
 }
 export async function generate(id: string, rev: number, auto = false) {
-  if (!process.env.WAVESPEED_API_KEY || !process.env.BLOB_READ_WRITE_TOKEN)
-    throw new Notice("Connect WaveSpeed and private storage in Integrations.");
+  const issue = setupIssue(
+    !!process.env.WAVESPEED_API_KEY,
+    !!process.env.BLOB_READ_WRITE_TOKEN,
+  );
+  if (issue) throw new Notice(issue);
   const run = randomUUID(),
     day = localDay();
   const { model, brief, quality, copywriter } = await transaction(
@@ -288,8 +294,7 @@ export async function collect(
             addRandomSuffix: false,
             allowOverwrite: true,
           });
-          await finish(r.id, "Complete", "", { path, bytes });
-          saved++;
+          if (await finish(r.id, "Complete", "", { path, bytes })) saved++;
         } catch (e) {
           if (Date.now() - new Date(r.started).getTime() > 86400000)
             await finish(
@@ -310,6 +315,7 @@ export async function collect(
         }
       }),
     );
+  await notify("inbox", saved);
   return saved + " saved to the inbox. " + rows.length + " jobs checked.";
 }
 export async function daily() {

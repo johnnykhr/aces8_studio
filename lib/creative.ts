@@ -200,3 +200,26 @@ export function plan(day: string, r: Rules): Brief[] {
     };
   });
 }
+
+export function setupIssue(
+  key: boolean,
+  storage: boolean,
+  daily?: { cron: boolean; budget: number },
+) {
+  const missing = [];
+  if (!key) missing.push("WaveSpeed API key (WAVESPEED_API_KEY)");
+  if (!storage)
+    missing.push("Private Vercel Blob token (BLOB_READ_WRITE_TOKEN)");
+  if (daily && !daily.cron)
+    missing.push("Daily scheduler secret (CRON_SECRET)");
+  return [
+    missing.length
+      ? "Missing: " +
+        missing.join(", ") +
+        ". Add to Vercel Production and redeploy."
+      : "",
+    daily && !daily.budget ? "Set a monthly estimate cap above USD 0." : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}

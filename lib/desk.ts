@@ -10,6 +10,7 @@ import {
   monthCount,
   plan,
   settings,
+  setupIssue,
   type Rules,
 } from "./creative";
 import { post, type Post, type User } from "./model";
@@ -99,7 +100,8 @@ export async function batch(db: Query, r: Rules) {
 }
 export async function editDesk(user: User, b: any) {
   const admin = user.role === "admin";
-  return transaction(async (db) => {
+  let enteredReview = false;
+  const message = await transaction(async (db) => {
     const { rules, version } = await config(db, true);
     const event = (msg: string) =>
       db("INSERT INTO studio_events(person,message) VALUES($1,$2)", [
@@ -111,16 +113,12 @@ export async function editDesk(user: User, b: any) {
       if (b.version !== version)
         throw new Notice("Settings changed. Refresh first.");
       const r = settings.parse(b.rules);
-      if (
-        r.active &&
-        (!process.env.WAVESPEED_API_KEY ||
-          !process.env.CRON_SECRET ||
-          !process.env.BLOB_READ_WRITE_TOKEN ||
-          !r.budget)
-      )
-        throw new Notice(
-          "Connect WaveSpeed, cron and private storage and set a budget first.",
-        );
+      const issue = setupIssue(
+        !!process.env.WAVESPEED_API_KEY,
+        !!process.env.BLOB_READ_WRITE_TOKEN,
+        { cron: !!process.env.CRON_SECRET, budget: r.budget },
+      );
+      if (r.active && issue) throw new Notice(issue);
       await db(
         "UPDATE creative_rules SET version=version+1,settings=$1 WHERE id=1",
         [JSON.stringify(r)],
@@ -241,6 +239,7 @@ export async function editDesk(user: User, b: any) {
         "INSERT INTO creative_jobs(id,day,brief,state) VALUES($1,$2,$3,$4)",
         [randomUUID(), localDay(), JSON.stringify(value), state],
       );
+    enteredReview = state === "Review" && current?.state !== "Review";
     await event(state + " · " + value.title);
     return state === "Approved"
       ? "Added to the Studio calendar. Publishing is manual."
@@ -250,4 +249,5 @@ export async function editDesk(user: User, b: any) {
           ? "Moved to Content Reserve."
           : state + " saved.";
   });
+  return { message, enteredReview };
 }

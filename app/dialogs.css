@@ -134,3 +134,58 @@ dialog.sdPanel {
     width: 100%;
   }
 }
+.reviewBell {
+  position: relative;
+}
+.reviewBell span {
+  position: absolute;
+  right: 0;
+  top: 0;
+  border-radius: 12px;
+  min-width: 17px;
+  padding: 2px 4px;
+  background: #ff7827;
+  color: #161d30;
+  font-size: 11px;
+  font-weight: 800;
+}
+dialog.reviewPanel {
+  color: #11213b;
+  text-align: left;
+  font-weight: 400;
+}
+.reviewPanel .reviewLink {
+  width: 100%;
+  display: flex;
+  margin: 10px 0;
+  min-height: 48px;
+  background: #eff5fc;
+  color: #153966;
+}
+.reviewPanel .reviewLink:hover {
+  background: #e1ebf9;
+}
+.reviewLink b {
+  margin-left: auto;
+  display: block;
+}
+.reviewPanel h3 {
+  margin: 22px 0 6px;
+  font-size: 16px;
+}
+.reviewPanel p[role="status"]:not(:empty) {
+  margin-top: 12px;
+  color: #155681;
+}
+header .reviewPanel button:hover:not(.primary) {
+  background: #dae8f8;
+}
+header .reviewPanel button.primary:hover {
+  background: #20548d;
+}
+@media (max-width: 375px) {
+  header #guide {
+    font-size: 12px;
+    padding-inline: 4px;
+  }
+}

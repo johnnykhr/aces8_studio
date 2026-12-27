@@ -1,4 +1,5 @@
 "use client";
+import { Notifications } from "../components/Notifications";
 import { useDialog } from "../components/StudioDialogs";
 import { useEffect, useState, useRef } from "react";
 import { motion, MotionConfig } from "motion/react";
@@ -256,6 +257,11 @@ export default function Studio() {
   }
   useEffect(() => {
     if (location.hash === "#profile") select("My profile");
+    if (location.hash === "#inbox") select("Approval Inbox");
+    if (location.hash === "#content") {
+      select("Content");
+      filterBy("In review");
+    }
     collapse(localStorage.studioFold === "1");
     show(!localStorage.studioGuideSeen);
     reload();
@@ -281,7 +287,10 @@ export default function Studio() {
     return () => clearInterval(tick);
   }, [data, current, busy, step]);
   function go(s: string) {
-    if (s === "My profile" || location.hash === "#profile")
+    if (
+      s === "My profile" ||
+      ["#profile", "#inbox", "#content"].includes(location.hash)
+    )
       history.replaceState(
         history.state,
         "",
@@ -330,6 +339,28 @@ export default function Studio() {
     }
   }
   const queue = useQueue(data, sections.includes(page));
+  function visit(target: string) {
+    go(target === "content" ? "Content" : "Approval Inbox");
+    if (target === "content") filterBy("In review");
+    void reload();
+    void queue.refresh(true);
+  }
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    function receive(event: MessageEvent) {
+      if (event.data?.type !== "studio-review") return;
+      if (document.querySelector("dialog[open]") || busy) {
+        say(
+          "New content is ready. Finish your current work, then open Notifications.",
+        );
+        return;
+      }
+      visit(event.data.target);
+    }
+    navigator.serviceWorker.addEventListener("message", receive);
+    return () =>
+      navigator.serviceWorker.removeEventListener("message", receive);
+  }, [busy, queue.refresh]);
   if (loading) return <Skeleton startup />;
   if (!data) return <Login reload={reload} error={msg} />;
   const d = data,
@@ -397,7 +428,10 @@ export default function Studio() {
             style={{ marginTop: "auto" }}
             onClick={async () => {
               try {
-                await api("logout", {});
+                await api("logout", {
+                  endpoint: localStorage.studioPushEndpoint,
+                });
+                localStorage.removeItem("studioPushEndpoint");
                 location.replace("/");
               } catch {
                 say("Could not sign out. Please retry.");
@@ -432,6 +466,9 @@ export default function Studio() {
               <b>{page}</b>
             </div>
             <div className="row">
+              {d.user.role === "admin" && (
+                <Notifications data={d} visit={visit} />
+              )}
               <button
                 aria-label="Refresh"
                 onClick={() => {

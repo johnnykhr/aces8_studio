@@ -6,6 +6,8 @@ export const schema = [
   "CREATE TABLE IF NOT EXISTS creative_jobs(id text primary key,day text,slot int,brief jsonb,rev int default 0,state text,issue text default '',postid bigint,run text,unique(day,slot))",
   "CREATE TABLE IF NOT EXISTS creative_runs(id text primary key,job text,day text,model text,cost int,status text,prediction text,started timestamptz default now())",
   "CREATE TABLE IF NOT EXISTS studio_users(id text primary key,email text unique not null,name text not null,role text not null,pass text,invite text,deadline timestamptz,active boolean default true)",
+  "CREATE TABLE IF NOT EXISTS studio_push_keys(id int primary key,public text not null,secret text not null)",
+  "CREATE TABLE IF NOT EXISTS studio_push(endpoint text primary key,person text references studio_users(id),subscription jsonb not null,session_hash text not null)",
   "CREATE TABLE IF NOT EXISTS studio_sessions(token text primary key,person text references studio_users(id),expires timestamptz)",
   "CREATE TABLE IF NOT EXISTS studio_rate(bucket text primary key,count int,until_time timestamptz)",
   "CREATE TABLE IF NOT EXISTS studio_board(id int primary key,version int default 0,content jsonb)",

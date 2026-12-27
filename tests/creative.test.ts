@@ -1,3 +1,4 @@
+import { randomBytes, createECDH } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
@@ -7,7 +8,7 @@ import { hash } from "../lib/auth";
 import { defaults, plan, localDay } from "../lib/creative";
 import { GET, POST } from "../app/api/[...path]/route";
 import { collect, generate, downloadOutput } from "../lib/wave";
-test("daily planning, spending, review and calendar boundaries", async () => {
+test("daily planning, spending, review and calendar boundaries", async (t) => {
   const pg = new PGlite();
   process.env.DATABASE_URL = "postgres://localhost/test";
   process.env.WAVESPEED_API_KEY = "test";
@@ -43,6 +44,57 @@ test("daily planning, spending, review and calendar boundaries", async () => {
       [hash(role), role],
     );
   }
+  const web = require("web-push");
+  const deliveries: any[] = [];
+  t.mock.method(
+    web,
+    "sendNotification",
+    async (sub: any, payload: string, options: any) => {
+      const request = web.generateRequestDetails(sub, payload, options);
+      assert.match(request.headers.Authorization, /^vapid /);
+      deliveries.push(JSON.parse(payload));
+    },
+  );
+  const endpoint = "https://web.push.apple.com/test";
+  const subscription = {
+    endpoint,
+    keys: {
+      auth: randomBytes(16).toString("base64url"),
+      p256dh: createECDH("prime256v1").generateKeys().toString("base64url"),
+    },
+  };
+  const push = (action: string) =>
+    call("push", { action, endpoint, subscription });
+  assert.equal(
+    (await call("push", { action: "enable", subscription }, "manager")).status,
+    403,
+  );
+  assert.equal(
+    (
+      await call("push", {
+        action: "enable",
+        subscription: { ...subscription, endpoint: "https://example.com/test" },
+      })
+    ).status,
+    400,
+  );
+  const status = await push("status");
+  assert.equal(status.enabled, false);
+  assert.ok(status.publicKey);
+  assert.equal(status.privateKey, undefined);
+  assert.equal((await push("enable")).enabled, true);
+  assert.equal((await push("status")).publicKey, status.publicKey);
+  assert.equal((await push("test")).sent, true);
+  assert.deepEqual(deliveries.pop(), { target: "test", count: 0 });
+  delete process.env.WAVESPEED_API_KEY;
+  const missing = await action({
+    action: "rules",
+    version: 0,
+    rules: { ...defaults, budget: 30, active: true },
+  });
+  assert.match(missing.error, /WAVESPEED_API_KEY/);
+  assert.doesNotMatch(missing.error, /CRON|BLOB|budget/i);
+  process.env.WAVESPEED_API_KEY = "test";
   assert.equal((await action({ action: "plan" }, "viewer")).status, 403);
   assert.equal((await action({ action: "plan" })).status, 200);
   await action({ action: "plan" });
@@ -133,6 +185,7 @@ test("daily planning, spending, review and calendar boundaries", async () => {
     const finished = (await call("creative")).items.find(
       (i: any) => i.id === video.id,
     );
+    assert.deepEqual(deliveries.pop(), { target: "inbox", count: 1 });
     assert.equal(finished.state, "Review");
     assert.equal(finished.caption, "Coastal light");
     assert.ok(finished.file);
@@ -149,6 +202,10 @@ test("daily planning, spending, review and calendar boundaries", async () => {
   const brief = { ...plan(localDay(), defaults)[0], file: "photo" };
   const saved = await action({ ...b, rev: 2, action: "save", brief });
   assert.equal(saved.status, 200, JSON.stringify(saved));
+  assert.deepEqual(deliveries.pop(), { target: "inbox", count: 1 });
+  assert.equal((await call("workspace")).pending, 2);
+  assert.equal((await push("disable")).enabled, false);
+  assert.equal((await push("status")).enabled, false);
   const date = localDay(5) + "T16:45";
   const approve = { id: b.id, rev: 3, action: "approve", checked: true, date };
   for (const invalid of [
@@ -191,6 +248,26 @@ test("daily planning, spending, review and calendar boundaries", async () => {
   assert.equal(
     (await call("workspace", { ...board, posts: posts.slice(0, 30) })).status,
     200,
+  );
+  assert.equal(deliveries.length, 0);
+  await push("enable");
+  const review = {
+    ...board,
+    version: board.version + 1,
+    posts: posts.slice(0, 2).map((p) => ({ ...p, status: "In review" })),
+  };
+  assert.equal((await call("workspace", review)).status, 200);
+  assert.deepEqual(deliveries.pop(), { target: "content", count: 2 });
+  assert.equal(
+    (await call("workspace", { ...review, version: review.version + 1 }))
+      .status,
+    200,
+  );
+  assert.equal(deliveries.length, 0);
+  assert.equal((await call("logout", {})).status, 200);
+  assert.equal(
+    (await pg.query("SELECT endpoint FROM studio_push")).rows.length,
+    0,
   );
   await pg.close();
 });
