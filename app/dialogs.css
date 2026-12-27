@@ -1,0 +1,136 @@
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+body dialog {
+  max-height: 90dvh;
+  overscroll-behavior: contain;
+  box-shadow:
+    0 26px 85px #06193745,
+    0 4px 14px #06193717;
+}
+body dialog:not(.mediaDialog) {
+  background: linear-gradient(155deg, #ecf5ff 0, white 155px);
+  color: #11213b;
+}
+dialog#editor .between h2,
+dialog#walk h2 {
+  letter-spacing: -0.025em;
+}
+dialog#editor .between h2 {
+  min-width: 0;
+}
+dialog#editor .between button,
+dialog.mediaDialog .mediaTop button,
+dialog.acDecision .acLine button[aria-label="Close dialog"],
+.sdTop button {
+  border-radius: 50%;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 8px;
+  background: #8096b31a;
+}
+body dialog button[aria-label^="Close"]:hover {
+  background: #829abb38;
+}
+dialog button:focus-visible {
+  outline: 3px solid #408bd9;
+  outline-offset: 2px;
+}
+dialog.sdPanel {
+  width: min(432px, 92vw);
+  padding: clamp(18px, 5vw, 28px);
+  border-radius: 24px;
+}
+.sdTop,
+.sdActions,
+.sdPanel dl div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sdTop span {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  background: #173965;
+  color: white;
+  box-shadow: 0 4px 10px #17396522;
+}
+.sdTop span svg {
+  width: 23px;
+  height: 23px;
+}
+.sdPanel[data-danger="true"] .sdTop span {
+  background: #ffe6e5;
+  color: #ae2631;
+  box-shadow: none;
+}
+.sdPanel h2 {
+  font-size: 21px;
+  line-height: 1.24;
+  letter-spacing: -0.03em;
+  margin: 18px 0 8px;
+}
+.sdPanel p {
+  font-size: 14px;
+  line-height: 1.55;
+  color: #4d6077;
+  margin: 0;
+}
+.sdPanel dl {
+  background: #f3f7fc;
+  border: 1px solid #dce6f1;
+  border-radius: 15px;
+  padding: 3px 15px;
+  margin: 18px 0 0;
+  font-size: 13px;
+}
+.sdPanel dl div {
+  padding: 11px 0;
+}
+.sdPanel dl div + div {
+  border-top: 1px solid #dde6f0;
+}
+.sdPanel dt {
+  color: #536780;
+}
+.sdPanel dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 650;
+}
+.sdPanel textarea {
+  margin-top: 14px;
+  font-size: 16px;
+}
+.sdActions {
+  margin-top: 24px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.sdActions button {
+  min-height: 44px;
+  border-radius: 13px;
+  padding: 10px 16px;
+}
+.sdActions button:not(.primary) {
+  border: 1px solid #dce4ee;
+}
+.sdPanel[data-danger="true"] .primary {
+  background: #b32936;
+}
+.sdPanel[data-danger="true"] .primary:hover {
+  background: #971e2a;
+}
+@media (max-width: 480px) {
+  .sdActions {
+    flex-direction: column-reverse;
+  }
+  .sdActions button {
+    width: 100%;
+  }
+}

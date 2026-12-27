@@ -1,3 +1,4 @@
+import { useDialog } from "./StudioDialogs";
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
   ArrowRight,
@@ -337,6 +338,7 @@ function Setup({
   save: (r: Rules) => void;
   owner: boolean;
 }) {
+  const showDialog = useDialog();
   const [r, set] = useState(rules);
   const change = (p: Partial<Rules>) => set({ ...r, ...p });
   const daily =
@@ -348,15 +350,22 @@ function Setup({
       className="box acForm"
       onSubmit={(e) => {
         e.preventDefault();
-        if (
-          !r.active ||
-          confirm(
-            "Enable daily paid generation with a monthly estimate cap of USD " +
-              r.budget +
-              "?",
-          )
-        )
-          save(r);
+        if (!r.active) return save(r);
+        showDialog({
+          kind: "billing",
+          title: rules.active
+            ? "Update paid generation?"
+            : "Enable daily paid generation?",
+          message:
+            "WaveSpeed charges for generation. Studio uses estimates to limit requests. Actual charges may differ.",
+          details: [
+            ["Daily batch", r.images + " images · " + r.videos + " videos"],
+            ["Estimated per day", "USD " + usd(daily).slice(1)],
+            ["Monthly estimate cap", "USD " + r.budget.toFixed(2)],
+          ],
+          action: rules.active ? "Save changes" : "Enable generation",
+          accept: () => save(r),
+        });
       }}
     >
       <fieldset disabled={!owner}>

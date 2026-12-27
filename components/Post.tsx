@@ -1,3 +1,4 @@
+import { useDialog } from "./StudioDialogs";
 import { Data, Post, channels, stages, metrics } from "../lib/model";
 import { useState } from "react";
 export const art = (p: Post) =>
@@ -24,6 +25,7 @@ export function Editor({
   close: () => void;
   busy: boolean;
 }) {
+  const showDialog = useDialog();
   const [preview, set] = useState(!!p.id);
   const edit = data.user.role !== "viewer";
   return (
@@ -51,11 +53,20 @@ export function Editor({
                   <p style={{ whiteSpace: "pre-wrap" }}>{text}</p>
                 </div>
                 <button
-                  onClick={() =>
-                    navigator.clipboard
-                      .writeText(text)
-                      .catch(() => prompt("Copy caption", text))
-                  }
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(text);
+                    } catch {
+                      showDialog({
+                        kind: "copy",
+                        title: "Copy caption",
+                        message:
+                          "Automatic copying is unavailable. Copy the selected text below.",
+                        text,
+                        action: "Done",
+                      });
+                    }
+                  }}
                 >
                   Copy
                 </button>
@@ -147,7 +158,13 @@ export function Editor({
               className="danger"
               disabled={busy}
               onClick={() =>
-                confirm("Delete this post for everyone?") && save(null)
+                showDialog({
+                  kind: "remove",
+                  title: "Delete post?",
+                  message: `“${p.title}” will be deleted for everyone in this workspace.`,
+                  action: "Delete post",
+                  accept: () => save(null),
+                })
               }
             >
               Delete post
@@ -159,7 +176,13 @@ export function Editor({
           onSubmit={(e) => {
             e.preventDefault();
             const f = new FormData(e.currentTarget);
-            if (!f.getAll("channels").length) return alert("Select a channel");
+            if (!f.getAll("channels").length)
+              return showDialog({
+                kind: "notice",
+                title: "Choose a channel",
+                message: "Select at least one channel before saving your post.",
+                action: "Back to post",
+              });
             save({
               ...p,
               ...Object.fromEntries(f),

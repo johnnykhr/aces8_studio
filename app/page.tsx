@@ -1,4 +1,5 @@
 "use client";
+import { useDialog } from "../components/StudioDialogs";
 import { useEffect, useState, useRef } from "react";
 import { motion, MotionConfig } from "motion/react";
 import {
@@ -226,6 +227,7 @@ function Profile({
   );
 }
 export default function Studio() {
+  const showDialog = useDialog();
   const [data, set] = useState<Data>(),
     [msg, say] = useState(""),
     [loading, wait] = useState(true),
@@ -267,6 +269,7 @@ export default function Studio() {
     const tick = setInterval(() => {
       if (
         !document.hidden &&
+        !document.querySelector("dialog[open]") &&
         !document.querySelector("input:focus,textarea:focus,select:focus")
       )
         api("workspace")
@@ -568,21 +571,25 @@ export default function Studio() {
                             accept=".json"
                             onChange={async (e) => {
                               const f = e.target.files?.[0];
+                              e.target.value = "";
                               if (!f) return;
                               try {
                                 const items = records.parse(
                                   JSON.parse(await f.text()),
                                 );
-                                if (
-                                  confirm(
-                                    "Import " +
-                                      items.posts.length +
-                                      " posts and " +
-                                      items.tasks.length +
-                                      " tasks into this shared workspace?",
-                                  )
-                                )
-                                  save({ ...d, ...items }, "Imported backup");
+                                showDialog({
+                                  kind: "import",
+                                  title: "Import this backup?",
+                                  message:
+                                    "These items will be visible to everyone in this workspace.",
+                                  details: [
+                                    ["Posts", String(items.posts.length)],
+                                    ["Tasks", String(items.tasks.length)],
+                                  ],
+                                  action: "Import backup",
+                                  accept: () =>
+                                    save({ ...d, ...items }, "Imported backup"),
+                                });
                               } catch {
                                 say(
                                   "Invalid backup. Check post dates and links.",
@@ -612,6 +619,7 @@ export default function Studio() {
         <dialog
           ref={ref}
           id={step >= 0 ? "walk" : "editor"}
+          aria-label={step >= 0 ? "Studio tour" : "Studio post"}
           onCancel={() => (current ? edit(undefined) : guide(-1))}
         >
           {current ? (

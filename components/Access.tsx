@@ -1,3 +1,4 @@
+import { useDialog } from "./StudioDialogs";
 import { useState } from "react";
 import { api } from "../lib/client";
 import { Data, User } from "../lib/model";
@@ -110,16 +111,24 @@ export function Login({
 }
 type Props = { data: Data; reload: () => void; report: (m: string) => void };
 export function Team({ data, reload, report }: Props) {
+  const showDialog = useDialog();
   const [code, set] = useState("");
   const admin = data.user.role === "admin";
-  async function disable(u: User) {
-    if (confirm("Disable access for " + u.name + "?"))
-      try {
-        await api("disable", { email: u.email });
-        reload();
-      } catch (e) {
-        report(String(e));
-      }
+  function disable(u: User) {
+    showDialog({
+      kind: "disable",
+      title: "Disable team access?",
+      message: `${u.name} (${u.email}) will lose access to this workspace.`,
+      action: "Disable access",
+      accept: async () => {
+        try {
+          await api("disable", { email: u.email });
+          reload();
+        } catch (e) {
+          report(String(e));
+        }
+      },
+    });
   }
   return (
     <>

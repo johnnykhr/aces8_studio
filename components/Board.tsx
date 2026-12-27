@@ -1,3 +1,4 @@
+import { useDialog } from "./StudioDialogs";
 import { useState } from "react";
 import { Data, Post, stages } from "../lib/model";
 import { art, fmt } from "./Post";
@@ -95,6 +96,7 @@ export function Board({
   filter: string;
   setFilter: (s: string) => void;
 }) {
+  const showDialog = useDialog();
   const [month, setMonth] = useState(today().slice(0, 7)),
     [y, m] = month.split("-").map(Number);
   const [search, setSearch] = useState("");
@@ -207,11 +209,17 @@ export function Board({
             <button
               aria-label="Remove task"
               onClick={() =>
-                confirm("Remove task?") &&
-                save(
-                  { ...data, tasks: data.tasks.filter((_, j) => j !== i) },
-                  "Removed a task",
-                )
+                showDialog({
+                  kind: "remove",
+                  title: "Remove task?",
+                  message: `“${t.title}” will be removed for everyone in this workspace.`,
+                  action: "Remove task",
+                  accept: () =>
+                    save(
+                      { ...data, tasks: data.tasks.filter((_, j) => j !== i) },
+                      "Removed a task",
+                    ),
+                })
               }
             >
               ×
