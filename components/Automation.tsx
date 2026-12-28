@@ -621,6 +621,7 @@ function DecisionDialog({
         />
       ) : (
         <form
+          key={action}
           onSubmit={(e) => {
             e.preventDefault();
             if (busy || view) return;
@@ -698,7 +699,14 @@ function DecisionDialog({
             </button>
             {view ? (
               generate && (
-                <button className="primary" type="button" onClick={generate}>
+                <button
+                  className="primary"
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    generate();
+                  }}
+                >
                   Generate from brief
                 </button>
               )
