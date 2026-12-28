@@ -160,8 +160,17 @@ export function Files({ data, reload, report }: Props) {
         <div className="mediaTop">
           <div>
             <h2>
-              <FolderOpen /> {files.length}{" "}
-              {files.length === 1 ? "file" : "files"}
+              <FolderOpen />{" "}
+              {[
+                below.length
+                  ? below.length + (below.length === 1 ? " folder" : " folders")
+                  : "",
+                files.length || !below.length
+                  ? files.length + (files.length === 1 ? " file" : " files")
+                  : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </h2>
             <p>
               {data.storage
