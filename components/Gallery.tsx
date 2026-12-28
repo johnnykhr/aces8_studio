@@ -1,3 +1,11 @@
+import { Trail, Destination } from "./Folders";
+import {
+  childrenOf,
+  directory,
+  inside,
+  leaf,
+  locationLabel,
+} from "../lib/folders";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -5,6 +13,9 @@ import {
   Download,
   FileText,
   FolderOpen,
+  Folder,
+  FolderPlus,
+  ArrowUp,
   ImageOff,
   Music2,
   Play,
@@ -104,17 +115,36 @@ export function Files({ data, reload, report }: Props) {
     [progress, set] = useState(""),
     [message, say] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
-  const folders = [...new Set(data.files.map((f) => f.folder))].sort();
+  const folders = directory(data.files, data.folders);
   const edit = data.user.role !== "viewer";
+  const createRef = useRef<HTMLDialogElement>(null);
+  const [error, warn] = useState("");
+  const [saving, hold] = useState(false);
+  const term = search.trim().toLowerCase();
+  const below = term
+    ? folders.filter(
+        (p) =>
+          p !== folder &&
+          inside(p, folder) &&
+          leaf(p).toLowerCase().includes(term),
+      )
+    : childrenOf(folders, folder);
   const files = data.files.filter(
     (f) =>
-      (!folder || f.folder === folder) &&
       (type === "All" || kind(f) === type) &&
-      [f.folder, f.name]
-        .join(" ")
-        .toLowerCase()
-        .includes(search.trim().toLowerCase()),
+      (term
+        ? inside(f.folder, folder) &&
+          [f.name, locationLabel(f.folder)].some((v) =>
+            v.toLowerCase().includes(term),
+          )
+        : !folder || f.folder === folder),
   );
+  function visit(path: string) {
+    choose(path);
+    find("");
+    filter("All");
+    say("");
+  }
   const index = files.findIndex((f) => f.id === active),
     selected = files[index];
   function step(n: number) {
@@ -164,6 +194,7 @@ export function Files({ data, reload, report }: Props) {
               say("");
               report("");
               try {
+                if (!path) throw Error("Choose a destination folder first.");
                 if (
                   !list.length ||
                   list.some((f) => !f.size || f.size > 512 * 1024 * 1024)
@@ -187,7 +218,7 @@ export function Files({ data, reload, report }: Props) {
                   await api("complete", { id });
                   completed++;
                 }
-                say(completed + " uploaded to " + path);
+                say(completed + " uploaded to " + leaf(path));
                 show(false);
                 choose(path);
                 find("");
@@ -201,16 +232,12 @@ export function Files({ data, reload, report }: Props) {
               }
             }}
           >
-            <label>
-              Folder path
-              <input
-                name="folder"
-                list="mediaFolders"
-                required
-                defaultValue={folder || "Marketing/Photos"}
-                disabled={!!progress}
-              />
-            </label>
+            <Destination
+              key={folder}
+              initial={folder || "Marketing/Photos"}
+              paths={folders}
+              disabled={!!progress}
+            />
             <label>
               Choose files
               <input
@@ -240,16 +267,6 @@ export function Files({ data, reload, report }: Props) {
             />
           </div>
           <select
-            aria-label="Filter folders"
-            value={folder}
-            onChange={(e) => choose(e.target.value)}
-          >
-            <option value="">All folders</option>
-            {folders.map((f) => (
-              <option key={f}>{f}</option>
-            ))}
-          </select>
-          <select
             aria-label="File type"
             value={type}
             onChange={(e) => filter(e.target.value)}
@@ -262,18 +279,105 @@ export function Files({ data, reload, report }: Props) {
           </select>
         </div>
       </section>
-      <datalist id="mediaFolders">
-        {folders.map((f) => (
-          <option key={f}>{f}</option>
-        ))}
-      </datalist>
-      {!files.length && (
-        <section className="box">
-          {data.files.length
-            ? "No matching files. Try a different search or folder."
-            : "Your private files will appear here."}
-        </section>
-      )}
+      <div className="driveBar">
+        {folder && (
+          <button
+            type="button"
+            aria-label="Go up one folder"
+            disabled={!!progress}
+            onClick={() => visit(folder.split("/").slice(0, -1).join("/"))}
+          >
+            <ArrowUp />
+          </button>
+        )}
+        <Trail
+          path={folder}
+          visit={(p) => {
+            if (!progress) visit(p);
+          }}
+        />
+        {edit && (
+          <button
+            className="makeFolder"
+            disabled={!!progress}
+            onClick={() => {
+              warn("");
+              createRef.current?.showModal();
+            }}
+          >
+            <FolderPlus />
+            New folder
+          </button>
+        )}
+      </div>
+      <dialog
+        ref={createRef}
+        className="sdPanel"
+        aria-labelledby="newFolderHeading"
+        onCancel={(e) => {
+          if (saving) e.preventDefault();
+        }}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const form = e.currentTarget;
+            const name = String(new FormData(form).get("name")).trim();
+            const path = folder ? folder + "/" + name : name;
+            if (!name || !/^[\p{L}\p{N} _-]+$/u.test(name))
+              return warn(
+                "Use letters, numbers, spaces, underscores or hyphens.",
+              );
+            if (path.length > 150)
+              return warn(
+                "Use a shorter name. The whole folder location must fit in 150 characters.",
+              );
+            if (folders.includes(path))
+              return warn("This folder already exists.");
+            hold(true);
+            try {
+              await api("folder", { parent: folder, name });
+              await reload();
+              createRef.current?.close();
+              form.reset();
+              visit(path);
+            } catch (err) {
+              warn((err as Error).message);
+            } finally {
+              hold(false);
+            }
+          }}
+        >
+          <h2 id="newFolderHeading">New folder</h2>
+          <p>In {locationLabel(folder) || "My files"}</p>
+          <label>
+            Folder name
+            <input
+              name="name"
+              placeholder="e.g. Campaign assets"
+              required
+              autoFocus
+              maxLength={150}
+            />
+          </label>
+          {error && <p role="alert">{error}</p>}
+          <div className="sdActions">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                createRef.current?.close();
+                createRef.current?.querySelector("form")?.reset();
+              }}
+            >
+              Cancel
+            </button>
+            <button className="primary" disabled={saving}>
+              Create folder
+            </button>
+          </div>
+        </form>
+      </dialog>
       <div
         className="mediaGrid"
         tabIndex={0}
@@ -281,6 +385,50 @@ export function Files({ data, reload, report }: Props) {
         aria-label="Media thumbnails"
         key={JSON.stringify([folder, search, type])}
       >
+        {below.length > 0 && (
+          <>
+            <h3 className="driveLabel">
+              {term ? "Matching folders" : "Folders"}
+            </h3>
+            <div className="driveFolders">
+              {below.map((path) => {
+                const n = data.files.filter((f) =>
+                  inside(f.folder, path),
+                ).length;
+                return (
+                  <button
+                    key={path}
+                    disabled={!!progress}
+                    title={locationLabel(path)}
+                    onClick={() => visit(path)}
+                  >
+                    <Folder fill="currentColor" />
+                    <span>
+                      <strong>{leaf(path)}</strong>
+                      <small>
+                        {term
+                          ? locationLabel(path)
+                          : n + " " + (n === 1 ? "file" : "files")}
+                      </small>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
+        {!!files.length && below.length > 0 && (
+          <h3 className="driveLabel">
+            {term ? "Matching files" : folder ? "Files" : "All files"}
+          </h3>
+        )}
+        {!files.length && (!below.length || type !== "All") && (
+          <section className="box">
+            {term || type !== "All"
+              ? "No matching files. Try a different search or format."
+              : "This folder is empty."}
+          </section>
+        )}
         <div className="mediaTiles">
           {files.map((f) => (
             <article className="mediaCard" key={f.id}>
@@ -318,6 +466,7 @@ export function Files({ data, reload, report }: Props) {
         aria-label="File preview"
         onClose={() => open("")}
         onKeyDown={(e) => {
+          if ((e.target as HTMLElement).closest("form")) return;
           if (
             e.target instanceof HTMLInputElement ||
             e.target instanceof HTMLVideoElement ||
@@ -333,7 +482,7 @@ export function Files({ data, reload, report }: Props) {
             <div className="mediaTop">
               <div>
                 <b>{selected.name}</b>
-                <small>{selected.folder}</small>
+                <small>{locationLabel(selected.folder)}</small>
               </div>
               <button aria-label="Close preview" onClick={() => open("")}>
                 <X />
@@ -347,12 +496,14 @@ export function Files({ data, reload, report }: Props) {
                     e.preventDefault();
                     const form = e.currentTarget;
                     try {
+                      const target = String(new FormData(form).get("folder"));
+                      if (!target) return report("Choose a folder first.");
                       await api("move", {
                         ...Object.fromEntries(new FormData(form)),
                         id: selected.id,
                       });
                       form.closest("details")?.removeAttribute("open");
-                      choose("");
+                      choose(target);
                       find("");
                       say("");
                       open("");
@@ -367,15 +518,11 @@ export function Files({ data, reload, report }: Props) {
                     File name
                     <input required name="name" defaultValue={selected.name} />
                   </label>
-                  <label>
-                    Folder path
-                    <input
-                      name="folder"
-                      required
-                      list="mediaFolders"
-                      defaultValue={selected.folder}
-                    />
-                  </label>
+                  <Destination
+                    key={selected.id}
+                    initial={selected.folder}
+                    paths={folders}
+                  />
                   <button className="primary">Save</button>
                 </form>
               </details>

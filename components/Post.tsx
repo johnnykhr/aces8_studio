@@ -1,3 +1,4 @@
+import { locationLabel } from "../lib/folders";
 import { useDialog } from "./StudioDialogs";
 import { Data, Post, channels, stages, metrics } from "../lib/model";
 import { useState } from "react";
@@ -251,7 +252,7 @@ export function Editor({
               <option value="">No attachment</option>
               {data.files.map((f) => (
                 <option key={f.id} value={f.id}>
-                  {f.folder}/{f.name}
+                  {f.name} · {locationLabel(f.folder)}
                 </option>
               ))}
             </select>

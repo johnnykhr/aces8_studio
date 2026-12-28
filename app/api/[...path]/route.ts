@@ -179,7 +179,7 @@ async function route(req: NextRequest) {
       const {
         rows: [board],
       } = await q(`
-        SELECT content, version,(SELECT count(*)::int FROM creative_jobs WHERE state='Review') AS pending,
+        SELECT content, version, ARRAY(SELECT path FROM studio_folders ORDER BY path) AS folders,(SELECT count(*)::int FROM creative_jobs WHERE state='Review') AS pending,
           ARRAY(SELECT row_to_json(u) FROM
             (SELECT id,email,name,role,active FROM studio_users ORDER BY name) u) AS team,
           ARRAY(SELECT row_to_json(f) FROM
@@ -194,6 +194,7 @@ async function route(req: NextRequest) {
         user,
         team: board.team,
         files: board.files,
+        folders: board.folders,
         storage: !!process.env.BLOB_READ_WRITE_TOKEN,
         log: board.events.map(
           (l: { created: string; person: string; message: string }) =>
@@ -361,6 +362,23 @@ async function route(req: NextRequest) {
       );
       return json({ version });
     }
+    if (path === "folder") {
+      const name = z
+        .string()
+        .trim()
+        .min(1)
+        .max(150)
+        .regex(/^[\p{L}\p{N} _-]+$/u)
+        .parse(b.name);
+      const parent = b.parent === "" ? "" : folder.parse(b.parent);
+      const full = folder.parse(parent ? parent + "/" + name : name);
+      const added = await q(
+        "INSERT INTO studio_folders(path) VALUES($1) ON CONFLICT DO NOTHING RETURNING path",
+        [full],
+      );
+      if (!added.rows.length) return fail("This folder already exists.", 409);
+      return json({ folder: full });
+    }
     if (path === "upload") {
       if (!process.env.BLOB_READ_WRITE_TOKEN)
         return fail("Connect a private Blob store first.");
@@ -418,6 +436,10 @@ async function route(req: NextRequest) {
       return json({ ok: true });
     }
     if (path === "move") {
+      await q(
+        "INSERT INTO studio_folders(path) SELECT folder FROM studio_files WHERE id=$1 AND ready ON CONFLICT DO NOTHING",
+        [b.id],
+      );
       await q(
         "UPDATE studio_files SET folder=$1,name=$2 WHERE id=$3 AND ready",
         [folder.parse(b.folder), title.parse(b.name), b.id],

@@ -11,6 +11,7 @@ export const schema = [
   "CREATE TABLE IF NOT EXISTS studio_sessions(token text primary key,person text references studio_users(id),expires timestamptz)",
   "CREATE TABLE IF NOT EXISTS studio_rate(bucket text primary key,count int,until_time timestamptz)",
   "CREATE TABLE IF NOT EXISTS studio_board(id int primary key,version int default 0,content jsonb)",
+  "CREATE TABLE IF NOT EXISTS studio_folders(path text primary key)",
   "CREATE TABLE IF NOT EXISTS studio_files(id text primary key,person text references studio_users(id),path text unique,name text,folder text,bytes int,ready boolean default false)",
   "CREATE TABLE IF NOT EXISTS studio_events(id bigserial primary key,person text,message text,created timestamptz default now())",
   `INSERT INTO studio_board(id,content) VALUES(1,'{"posts":[],"tasks":[]}') ON CONFLICT DO NOTHING`,

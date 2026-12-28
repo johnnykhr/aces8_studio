@@ -1,3 +1,4 @@
+import { locationLabel } from "../lib/folders";
 import { useDialog } from "./StudioDialogs";
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
@@ -241,7 +242,7 @@ function Editor({
             .filter((f) => mediaKind(f.name) === v.kind)
             .map((f) => (
               <option value={f.id} key={f.id}>
-                {f.folder} / {f.name} ·{" "}
+                {f.name} · {locationLabel(f.folder)} ·{" "}
                 {
                   items.filter((i) => i.file === f.id && i.id !== initial?.id)
                     .length

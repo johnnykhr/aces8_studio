@@ -44,6 +44,14 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
       [hash(role), role],
     );
   }
+  const sub = { parent: "Marketing/Photos", name: "New Year 2027" };
+  assert.equal((await call("folder", sub, "viewer")).status, 403);
+  assert.equal((await call("folder", { ...sub, name: "a/b" })).status, 400);
+  assert.equal((await call("folder", sub, "manager")).status, 200);
+  assert.equal((await call("folder", sub)).status, 409);
+  assert.deepEqual((await call("workspace")).folders, [
+    "Marketing/Photos/New Year 2027",
+  ]);
   const web = require("web-push");
   const deliveries: any[] = [];
   t.mock.method(
@@ -270,4 +278,20 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
     0,
   );
   await pg.close();
+});
+import { directory, childrenOf, inside } from "../lib/folders";
+test("folder boundaries and nested navigation", () => {
+  const paths = directory(
+    [],
+    [
+      "Marketing/Photos/New Year 2027",
+      "Marketing/Photos",
+      "Marketing/Photoshoot",
+    ],
+  );
+  assert.deepEqual(childrenOf(paths, ""), ["Marketing"]);
+  assert.deepEqual(childrenOf(paths, "Marketing/Photos"), [
+    "Marketing/Photos/New Year 2027",
+  ]);
+  assert.equal(inside("Marketing/Photoshoot", "Marketing/Photos"), false);
 });

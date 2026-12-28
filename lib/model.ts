@@ -71,6 +71,7 @@ export type Data = z.infer<typeof records> & {
   version: number;
   user: User;
   team: User[];
+  folders?: string[];
   files: Asset[];
   log: string[];
   storage: boolean;
