@@ -208,7 +208,10 @@ async function route(req: NextRequest) {
         ),
       });
     }
-    if (!write && path === "creative") return json(await desk());
+    const videoTester =
+      user.role === "manager" && user.email === "aces8.bot@chatgpt.com";
+    if (!write && path === "creative")
+      return json({ ...(await desk()), videoTester });
     if (!write && (path.startsWith("download/") || path.startsWith("media/"))) {
       const inline = path.startsWith("media/");
       const file = (
@@ -278,7 +281,8 @@ async function route(req: NextRequest) {
     if (!write || user.role === "viewer") return fail("Read-only access", 403);
     if (path === "creative") {
       if (
-        ["rules", "approve", "generate", "collect"].includes(b.action) &&
+        (["rules", "approve"].includes(b.action) ||
+          (!videoTester && ["generate", "collect"].includes(b.action))) &&
         user.role !== "admin"
       )
         return fail("Owner required", 403);
@@ -287,9 +291,14 @@ async function route(req: NextRequest) {
           message: await generate(
             z.string().parse(b.id),
             z.number().int().parse(b.rev),
+            false,
+            videoTester ? user.id : undefined,
           ),
         });
-      if (b.action === "collect") return json({ message: await collect() });
+      if (b.action === "collect")
+        return json({
+          message: await collect(undefined, videoTester ? user.id : undefined),
+        });
       const { message, enteredReview } = await editDesk(user, b);
       if (enteredReview) await notify("inbox", 1);
       return json({ message });

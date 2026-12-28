@@ -835,7 +835,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
       Plan today’s briefs
     </button>
   );
-  const collectButton = owner && (
+  const collectButton = (owner || desk.videoTester) && (
     <button onClick={() => act("collect")} disabled={!desk.key}>
       <RefreshCw />
       Check results
@@ -937,7 +937,12 @@ export function Automation({ data, page, go, reload, queue }: Props) {
           busy={busy}
           error={err}
           generate={
-            owner &&
+            (owner ||
+              (desk.videoTester &&
+                decision.item.slot == null &&
+                decision.item.kind === "Video" &&
+                decision.item.state === "Draft" &&
+                !desk.runs.some((run) => run.job === decision.item.id))) &&
             !decision.item.file &&
             ["Draft", "Failed"].includes(decision.item.state)
               ? () => generate(decision.item)

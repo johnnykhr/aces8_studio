@@ -127,6 +127,19 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
     ).status,
     200,
   );
+  await pg.query(
+    "UPDATE studio_users SET email='aces8.bot@chatgpt.com' WHERE id='manager'",
+  );
+  assert.equal(
+    (await call("creative", undefined, "manager")).videoTester,
+    true,
+  );
+  assert.equal(
+    (await action({ ...a, action: "generate" }, "manager")).status,
+    400,
+  );
+  assert.equal((await action({ action: "rules" }, "manager")).status, 403);
+  await pg.query("UPDATE studio_users SET email='manager' WHERE id='manager'");
   const original = global.fetch;
   try {
     global.fetch = async (url, init) => {

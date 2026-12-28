@@ -109,7 +109,12 @@ async function finish(
     return true;
   });
 }
-export async function generate(id: string, rev: number, auto = false) {
+export async function generate(
+  id: string,
+  rev: number,
+  auto = false,
+  tester?: string,
+) {
   const issue = setupIssue(
     !!process.env.WAVESPEED_API_KEY,
     !!process.env.BLOB_READ_WRITE_TOKEN,
@@ -131,6 +136,16 @@ export async function generate(id: string, rev: number, auto = false) {
           (!rules.active || job.state !== "Draft" || job.run || job.rev !== 0))
       )
         throw new Notice("Candidate changed or already submitted.");
+      if (
+        tester &&
+        (auto ||
+          job.state !== "Draft" ||
+          job.brief.kind !== "Video" ||
+          job.brief.file ||
+          job.run ||
+          job.slot != null)
+      )
+        throw new Notice("Choose a fresh manual video draft for a test.");
       const rate = modelFor(job.brief.kind, rules);
       const copywriter = auto && rules.copywriter;
       if (copywriter) rate.cost += 10;
@@ -150,6 +165,11 @@ export async function generate(id: string, rev: number, auto = false) {
         "INSERT INTO creative_runs(id,job,day,model,cost,status) VALUES($1,$2,$3,$4,$5,'Submitting')",
         [run, id, day, rate.model + (copywriter ? " + copy" : ""), rate.cost],
       );
+      if (tester)
+        await db("INSERT INTO creative_test_runs(run, person) VALUES($1,$2)", [
+          run,
+          tester,
+        ]);
       await db(
         "UPDATE creative_jobs SET run=$1,state='Generating',issue='',rev=rev+1 WHERE id=$2",
         [run, id],
@@ -250,11 +270,13 @@ export async function collect(
       allowOverwrite: true;
     },
   ) => Promise<unknown> = put,
+  tester?: string,
 ) {
   if (!process.env.WAVESPEED_API_KEY) return "WaveSpeed key missing.";
   const rows = (
     await q(
-      "SELECT * FROM creative_runs WHERE status='Pending' OR (status='Submitting' AND started<now()-interval '10 minutes') ORDER BY started LIMIT 12",
+      "SELECT * FROM creative_runs WHERE (status='Pending' OR (status='Submitting' AND started<now()-interval '10 minutes')) AND ($1::text IS NULL OR id IN (SELECT run FROM creative_test_runs WHERE person=$1)) ORDER BY started LIMIT 12",
+      [tester ?? null],
     )
   ).rows;
   let saved = 0;

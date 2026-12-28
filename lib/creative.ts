@@ -81,6 +81,7 @@ export const brief = z.object({
 });
 export type Brief = z.infer<typeof brief>;
 export type Candidate = Brief & {
+  slot?: number | null;
   id: string;
   day: string;
   rev: number;
@@ -103,6 +104,7 @@ export type Run = {
   job: string;
 };
 export type Desk = {
+  videoTester?: boolean;
   items: Candidate[];
   rules: Rules;
   version: number;
