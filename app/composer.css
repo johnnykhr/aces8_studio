@@ -392,3 +392,38 @@ body dialog#editor:has(.cp) {
     margin-left: auto;
   }
 }
+.cpGenerate {
+  background: #f2f6fc;
+  border: 1px solid #dce6f4;
+  border-radius: 14px;
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.cpModels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+  gap: 10px;
+}
+.cpModels select {
+  padding: 10px 6px;
+  font-size: 13px;
+}
+.cpGenerate .primary {
+  padding: 11px 18px;
+}
+.cpGenerate details {
+  border-top: 1px solid #d4deee;
+  padding-top: 12px;
+  overflow-wrap: anywhere;
+}
+.cpGenerate p {
+  font-size: 13px;
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+.cpGenerate [role="status"] {
+  font-weight: 600;
+  color: #1c4679;
+}

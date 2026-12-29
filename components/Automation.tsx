@@ -155,6 +155,7 @@ export function Monthly({ data, go }: Base) {
   );
 }
 function Editor({
+  videoTester,
   data,
   initial,
   save,
@@ -162,6 +163,7 @@ function Editor({
   cancel,
 }: {
   data: Data;
+  videoTester?: boolean;
   initial?: Candidate;
   save: (d: Brief) => void;
   items: Candidate[];
@@ -182,6 +184,7 @@ function Editor({
       <h2>{initial ? "Edit candidate" : "Create content"}</h2>
       <Composer
         data={data}
+        videoTester={videoTester}
         brief={value}
         items={items}
         cancel={cancel}
@@ -1032,6 +1035,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
           can ? (
             <Editor
               key={edit?.id || draftId}
+              videoTester={desk.videoTester}
               initial={edit}
               data={data}
               items={items}

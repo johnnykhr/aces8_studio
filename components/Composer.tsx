@@ -1,4 +1,6 @@
-import { useRef, useState } from "react";
+import { useDialog } from "./StudioDialogs";
+import { writers, renderers, usd } from "../lib/creative";
+import { useRef, useState, useEffect } from "react";
 import { put } from "@vercel/blob/client";
 import {
   CalendarDays,
@@ -26,7 +28,12 @@ import { locationLabel } from "../lib/folders";
 export const assetKind = (asset?: Asset) =>
   mediaKind(asset?.ext ? "media." + asset.ext : (asset?.name ?? ""));
 type Channel = (typeof channels)[number];
-type Props = { data: Data; cancel?: () => void; busy?: boolean } & (
+type Props = {
+  videoTester?: boolean;
+  data: Data;
+  cancel?: () => void;
+  busy?: boolean;
+} & (
   | { post: Post; save: (post: Post) => void; brief?: never }
   | {
       brief: Brief;
@@ -96,7 +103,123 @@ export function Composer(props: Props) {
     active !== "All" && selected.includes(active) ? active : "All";
   const text = writing === "All" ? caption : (custom[writing] ?? "");
   const limit = post ? 10000 : 4000;
-  const uploading = progress !== null;
+  const showDialog = useDialog();
+  const admin = data.user.role === "admin";
+  const [writerId, setWriter] = useState<string>(
+    admin ? writers[0].id : "none",
+  );
+  const [modelId, setModel] = useState("");
+  const models = renderers.filter((m) => m.kind === kind);
+  const model = models.find((m) => m.id === modelId) ?? models[0];
+  const writer = writers.find((w) => w.id === writerId)!;
+  const allowed = admin || (props.videoTester && kind === "Video");
+  const estimate = usd(writer.cost + model.cost);
+  const [pending, waitFor] = useState(false),
+    [message, say] = useState("");
+  const [job, remember] = useState<{
+    id: string;
+    prompt: string;
+    title: string;
+    caption: string;
+  }>();
+  const [result, showResult] = useState<{
+    id: string;
+    prompt: string;
+    title: string;
+    caption: string;
+  }>();
+  const running = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const uploading = progress !== null || pending;
+  async function poll(draft: NonNullable<typeof job>) {
+    if (running.current) return;
+    running.current = true;
+    waitFor(true);
+    say("Generating preview…");
+    try {
+      for (let step = 0; step < 60; step++) {
+        if (step) await new Promise((done) => setTimeout(done, 5000));
+        if (!mounted.current) return;
+        const { asset, status } = await api("preview-status", { id: draft.id });
+        if (asset) {
+          add((old) => [asset, ...old]);
+          attach(asset.id);
+          browse(false);
+          showResult(draft);
+          setTitle((old) => (old.trim() ? old : draft.title));
+          setCaption((old) => (old.trim() ? old : draft.caption));
+          remember(undefined);
+          say(
+            "Preview ready. Check the media and copy before sending to approval.",
+          );
+          return;
+        }
+        if (!["Pending", "Submitting"].includes(status)) {
+          remember(undefined);
+          say(
+            "Generation failed. Check WaveSpeed history before trying again.",
+          );
+          return;
+        }
+      }
+      say("Still processing. Check again without starting a new generation.");
+    } catch {
+      say("Could not load the preview. Check again without a new charge.");
+    } finally {
+      running.current = false;
+      waitFor(false);
+    }
+  }
+  function generatePreview() {
+    showDialog({
+      kind: "billing",
+      title: "Generate a preview?",
+      message:
+        "WaveSpeed will receive your text prompt. This uses account credits and saves the result in Media Library. Approval is a separate step.",
+      details: [
+        ["LLM", writer.label],
+        ["Media", model.label],
+        ["Estimated cost", "US" + estimate],
+      ],
+      action: "Generate",
+      accept: async () => {
+        if (running.current) return;
+        running.current = true;
+        waitFor(true);
+        report("");
+        browse(false);
+        say(
+          writer.cost
+            ? "Writing copy and preparing media…"
+            : "Submitting prompt…",
+        );
+        try {
+          const draft = await api("preview", {
+            id: crypto.randomUUID(),
+            model: model.id,
+            writer: writer.id,
+            prompt,
+            kind,
+          });
+          remember(draft);
+          running.current = false;
+          await poll(draft);
+        } catch (e) {
+          running.current = false;
+          waitFor(false);
+          say(
+            (e as Error).message + " Check Generation Costs before retrying.",
+          );
+        }
+      },
+    });
+  }
   const available = files.filter(
     (f) =>
       assetKind(f) &&
@@ -119,7 +242,7 @@ export function Composer(props: Props) {
     if (!title.trim()) setTitle(f.name.replace(/\.[^.]+$/, "").slice(0, 180));
   }
   async function upload(list: FileList) {
-    if (!list.length || uploading) return;
+    if (!list.length || uploading || job) return;
     const f = list[0],
       type = mediaKind(f.name);
     if (!data.storage) return report("Private storage is unavailable.");
@@ -179,7 +302,7 @@ export function Composer(props: Props) {
       className="cp"
       onSubmit={(e) => {
         e.preventDefault();
-        if (uploading || !selected.length || !title.trim()) return;
+        if (uploading || job || !selected.length || !title.trim()) return;
         const common = {
           title: title.trim(),
           channels: selected,
@@ -210,11 +333,13 @@ export function Composer(props: Props) {
                   <button
                     key={k}
                     type="button"
-                    disabled={uploading}
+                    disabled={uploading || !!job}
                     aria-pressed={kind === k}
                     onClick={() => {
                       if (k === kind) return;
                       format(k);
+                      say("");
+                      showResult(undefined);
                       attach("");
                       report("");
                       select(
@@ -262,7 +387,11 @@ export function Composer(props: Props) {
               void upload(e.dataTransfer.files);
             }}
           >
-            {uploading ? (
+            {pending ? (
+              <div role="status">
+                <Sparkles /> {message}
+              </div>
+            ) : progress !== null ? (
               <div role="status">
                 Uploading · {progress}%<progress max="100" value={progress!} />
               </div>
@@ -327,7 +456,7 @@ export function Composer(props: Props) {
           <div className="cpTools">
             <button
               type="button"
-              disabled={uploading}
+              disabled={uploading || !!job}
               aria-expanded={library}
               onClick={() => browse(!library)}
             >
@@ -336,7 +465,7 @@ export function Composer(props: Props) {
             {file && data.storage && (
               <button
                 type="button"
-                disabled={uploading}
+                disabled={uploading || !!job}
                 onClick={() => picker.current?.click()}
               >
                 Replace
@@ -394,25 +523,110 @@ export function Composer(props: Props) {
             </small>
           )}
           {brief && (
-            <label>
-              <span>
-                <Sparkles /> Generation prompt{file ? " (optional)" : ""}
-              </span>
-              <textarea
-                placeholder="Describe the scene, lighting and camera angle…"
-                rows={4}
-                required={!file}
-                minLength={3}
-                maxLength={2500}
-                value={prompt}
-                onChange={(e) => describe(e.target.value)}
-              />
-              {!file && (
+            <>
+              <label>
+                <span>
+                  <Sparkles /> Generation prompt{file ? " (optional)" : ""}
+                </span>
+                <textarea
+                  placeholder="Describe the scene, lighting and camera angle…"
+                  rows={4}
+                  required={!file}
+                  minLength={3}
+                  maxLength={2500}
+                  value={prompt}
+                  disabled={pending || !!job}
+                  onChange={(e) => describe(e.target.value)}
+                />
+              </label>
+              <div className="cpGenerate">
+                <div className="cpModels">
+                  <label>
+                    LLM model
+                    <select
+                      disabled={!admin || uploading || !!job}
+                      value={writer.id}
+                      onChange={(e) => setWriter(e.target.value)}
+                    >
+                      {writers.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    {kind} model
+                    <select
+                      disabled={!allowed || uploading || !!job}
+                      value={model.id}
+                      onChange={(e) => setModel(e.target.value)}
+                    >
+                      {models.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
                 <small>
-                  Leave media empty to save an AI brief for later generation.
+                  {!allowed
+                    ? "An Owner or Admin can generate previews."
+                    : writer.cost
+                      ? "The LLM refines your prompt and suggests a title and caption. Existing text stays in place."
+                      : "Generate media from your exact prompt. Add your own title and caption."}
                 </small>
-              )}
-            </label>
+                <div className="cpLine">
+                  <small>Est. US{estimate} per preview</small>
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={
+                      !allowed ||
+                      uploading ||
+                      !data.storage ||
+                      prompt.trim().length < 3
+                    }
+                    onClick={() => (job ? void poll(job) : generatePreview())}
+                  >
+                    <Sparkles />
+                    {pending
+                      ? "Generating…"
+                      : job
+                        ? "Check preview"
+                        : result
+                          ? "Generate again"
+                          : "Generate"}
+                  </button>
+                </div>
+                {message && <small role="status">{message}</small>}
+                {result && file === result.id && (
+                  <details open>
+                    <summary>Preview details</summary>
+                    <p>{result.prompt}</p>
+                    {result.caption && (
+                      <>
+                        <b>{result.title}</b>
+                        <p>{result.caption}</p>
+                        {(result.caption !== caption ||
+                          result.title !== title) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTitle(result.title);
+                              setCaption(result.caption);
+                            }}
+                          >
+                            Use suggested title and caption
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </details>
+                )}
+              </div>
+            </>
           )}
         </section>
         <section className="cpFields">
@@ -605,7 +819,9 @@ export function Composer(props: Props) {
         )}
         <button
           className="primary"
-          disabled={busy || uploading || !selected.length || !title.trim()}
+          disabled={
+            busy || uploading || !!job || !selected.length || !title.trim()
+          }
         >
           {action}
         </button>

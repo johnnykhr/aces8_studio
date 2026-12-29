@@ -16,7 +16,15 @@ import {
 import { records, title } from "../../../lib/model";
 import { desk, editDesk, Notice, validateBoard } from "../../../lib/desk";
 import { notify, managePush } from "../../../lib/push";
-import { generate, collect, daily, waveBalance } from "../../../lib/wave";
+import { brief as previewBrief, localDay } from "../../../lib/creative";
+import {
+  startPreview,
+  checkPreview,
+  generate,
+  collect,
+  daily,
+  waveBalance,
+} from "../../../lib/wave";
 export const maxDuration = 180;
 export const dynamic = "force-dynamic";
 const json = (data: unknown, status = 200) =>
@@ -298,6 +306,26 @@ async function route(req: NextRequest) {
       });
     }
     if (!write || user.role === "viewer") return fail("Read-only access", 403);
+    if (path === "preview" || path === "preview-status") {
+      if (user.role !== "admin" && !videoTester)
+        return fail("Admin required", 403);
+      const id = z.uuid().parse(b.id);
+      if (path === "preview-status")
+        return json(await checkPreview(user.id, id));
+      if (videoTester && (b.kind !== "Video" || b.writer !== "none"))
+        return fail("Video testing only", 403);
+      const seed = previewBrief.parse({
+        title: "Untitled preview",
+        kind: b.kind,
+        prompt: z.string().trim().min(3).max(2500).parse(b.prompt),
+        channels: ["Instagram"],
+        date: localDay() + "T18:00",
+        file: "",
+        caption: "",
+        note: "",
+      });
+      return json(await startPreview(user.id, id, seed, b.writer, b.model));
+    }
     if (path === "creative") {
       if (
         (b.action === "rules" ||

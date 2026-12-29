@@ -1,4 +1,4 @@
-import { randomBytes, createECDH } from "node:crypto";
+import { randomUUID, randomBytes, createECDH } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
@@ -259,6 +259,74 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
     assert.equal(finished.state, "Review");
     assert.equal(finished.caption, "Coastal light");
     assert.ok(finished.file);
+    const preview = {
+      id: randomUUID(),
+      model: "wan-2.2/t2v-720p",
+      writer: "deepseek/deepseek-v4-flash",
+      prompt: "The Sarawak coast",
+      kind: "Video",
+    };
+    const before = (await call("creative")).items.length;
+    for (const role of ["manager", "viewer"])
+      assert.equal((await call("preview", preview, role)).status, 403);
+    assert.equal(
+      (await call("preview", { ...preview, kind: "Image" })).status,
+      400,
+    );
+    assert.equal(
+      (await call("preview", { ...preview, writer: "unknown" })).status,
+      400,
+    );
+    const existing = randomUUID();
+    await pg.query(
+      "INSERT INTO studio_files(id,path) VALUES($1,'existing.jpg')",
+      [existing],
+    );
+    assert.equal(
+      (await call("preview", { ...preview, id: existing })).status,
+      400,
+    );
+    const draft = await call("preview", preview);
+    assert.equal(draft.caption, "Coastal light", JSON.stringify(draft));
+    assert.equal((await call("preview", preview)).status, 400);
+    assert.match(
+      await collect(async () => {}, undefined, preview.id),
+      /^0 saved/,
+    );
+    const checked = await call("preview-status", { id: preview.id });
+    assert.equal(checked.asset.id, preview.id);
+    assert.equal(checked.asset.ext, "mp4");
+    assert.equal((await call("creative")).items.length, before);
+    assert.equal(deliveries.length, 0);
+    global.fetch = async (url, init) => {
+      if (init?.method === "POST") {
+        assert.match(String(url), /flux-schnell/);
+        assert.equal(JSON.parse(String(init.body)).prompt, preview.prompt);
+        return Response.json({ data: { id: "image" } });
+      }
+      if (String(url).includes("predictions/"))
+        return Response.json({
+          data: {
+            status: "completed",
+            outputs: ["https://cdn.wavespeed.ai/test.png"],
+          },
+        });
+      return new Response(Buffer.from("89504e470d0a1a0a", "hex"));
+    };
+    const image = {
+      ...preview,
+      id: randomUUID(),
+      writer: "none",
+      kind: "Image",
+      model: "flux-schnell",
+    };
+    assert.equal((await call("preview", image)).status, 200);
+    await collect(async () => {}, undefined, image.id);
+    assert.equal(
+      (await call("preview-status", { id: image.id })).asset.ext,
+      "png",
+    );
+    assert.equal(deliveries.length, 0);
     await assert.rejects(downloadOutput("https://example.com/unsafe", false));
   } finally {
     global.fetch = original;
