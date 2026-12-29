@@ -871,9 +871,6 @@
   border: 1px solid #dfe9f6;
   box-shadow: none;
 }
-.planTile[draggable="true"] {
-  cursor: grab;
-}
 .planWrap .planTile:hover,
 .planWrap .planTile:focus-visible {
   border-color: #7095bb;
@@ -988,5 +985,38 @@
     max-height: 60dvh;
     margin: 0 auto 15px;
     grid-template-rows: minmax(0, 1fr);
+  }
+}
+.planTile[data-movable="true"] {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.planGhost {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  background: #15365a;
+  color: white;
+  padding: 9px 12px;
+  box-shadow: 0 5px 22px #0e223747;
+  border-radius: 10px;
+  max-width: 182px;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  .planGrid .planTile[data-movable="true"] {
+    touch-action: pan-y;
+  }
+  .planGrid .planTile[data-movable="true"] .planPhoto {
+    pointer-events: auto;
+    touch-action: none;
+  }
+  .planPhoto > * {
+    pointer-events: none;
   }
 }

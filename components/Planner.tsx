@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { createPortal } from "react-dom";
+import { useRef, useEffect, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -29,7 +30,7 @@ export function Planner({
   open: (card: PlanCard, day?: string) => void;
 }) {
   const today = localDay(),
-    [drag, setDrag] = useState<PlanCard>(),
+    [ghost, showGhost] = useState<{ x: number; y: number; title: string }>(),
     [over, setOver] = useState(""),
     [term, search] = useState("");
   const can = data.user.role !== "viewer";
@@ -84,10 +85,50 @@ export function Planner({
       .toLowerCase()
       .includes(term.trim().toLowerCase()),
   );
+  const pointer = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    card: PlanCard;
+    moving: boolean;
+  } | null>(null);
+  const suppress = useRef(false);
   function clear() {
-    setDrag(undefined);
+    pointer.current = null;
+    showGhost(undefined);
     setOver("");
   }
+  function dayAt(x: number, y: number) {
+    const day = document
+      .elementFromPoint(x, y)
+      ?.closest<HTMLElement>(".planDay")?.dataset.day;
+    return day && day >= localDay() ? day : "";
+  }
+  useEffect(() => {
+    if (!ghost) return;
+    const cancel = (e: KeyboardEvent) => {
+      if (e.key === "Escape") clear();
+    };
+    const scroll = setInterval(() => {
+      const { x, y } = ghost;
+      const delta = y < 100 ? -16 : y > innerHeight - 70 ? 16 : 0;
+      if (delta) window.scrollBy(0, delta);
+      const area = document
+        .elementFromPoint(x, y)
+        ?.closest<HTMLElement>(".planScroll");
+      if (area) {
+        const bounds = area.getBoundingClientRect();
+        area.scrollLeft +=
+          x < bounds.left + 34 ? -12 : x > bounds.right - 34 ? 12 : 0;
+      }
+      setOver(dayAt(x, y));
+    }, 35);
+    window.addEventListener("keydown", cancel);
+    return () => {
+      clearInterval(scroll);
+      window.removeEventListener("keydown", cancel);
+    };
+  }, [ghost]);
   function tile(card: PlanCard) {
     const { item: i, scheduled } = card;
     const src = "/api/media/" + encodeURIComponent(i.file);
@@ -96,15 +137,42 @@ export function Planner({
         key={i.id}
         type="button"
         className="planTile"
-        draggable={can}
-        onDragStart={(e) => {
-          if (!can) return e.preventDefault();
-          e.dataTransfer.effectAllowed = "move";
-          e.dataTransfer.setData("text/plain", i.id);
-          setDrag(card);
+        data-movable={can}
+        onPointerDown={(e) => {
+          if (!can || e.button !== 0 || !e.isPrimary) return;
+          suppress.current = false;
+          pointer.current = {
+            id: e.pointerId,
+            x: e.clientX,
+            y: e.clientY,
+            card,
+            moving: false,
+          };
+          e.currentTarget.setPointerCapture(e.pointerId);
         }}
-        onDragEnd={clear}
-        onClick={() => open(card)}
+        onPointerMove={(e) => {
+          const p = pointer.current;
+          if (!p || p.id !== e.pointerId) return;
+          if (!p.moving && Math.hypot(p.x - e.clientX, p.y - e.clientY) < 7)
+            return;
+          p.moving = true;
+          suppress.current = true;
+          showGhost({ x: e.clientX, y: e.clientY, title: p.card.item.title });
+          setOver(dayAt(e.clientX, e.clientY));
+        }}
+        onPointerUp={(e) => {
+          const p = pointer.current;
+          if (!p || p.id !== e.pointerId) return;
+          const target = dayAt(e.clientX, e.clientY);
+          clear();
+          if (p.moving && target) open(p.card, target);
+        }}
+        onLostPointerCapture={clear}
+        onPointerCancel={clear}
+        onClick={(e) => {
+          if (!suppress.current || e.detail === 0) open(card);
+          suppress.current = false;
+        }}
         title={
           i.title +
           " · " +
@@ -147,6 +215,22 @@ export function Planner({
   }
   return (
     <div className="planWrap">
+      {ghost &&
+        createPortal(
+          <div
+            aria-hidden="true"
+            className="planGhost"
+            style={{
+              left: Math.max(4, Math.min(ghost.x + 8, window.innerWidth - 188)),
+              top: Math.max(4, ghost.y - 60),
+            }}
+          >
+            {ghost.title}
+            <br />
+            {over || "Choose a date"}
+          </div>,
+          document.body,
+        )}
       <section className="box planCalendar">
         <div className="acLine">
           <div>
@@ -189,7 +273,7 @@ export function Planner({
                 const d = new Date(first.getTime() + (n - start) * 86400000)
                   .toISOString()
                   .slice(0, 10);
-                const valid = d >= today && can;
+
                 return (
                   <div
                     key={d}
@@ -198,30 +282,6 @@ export function Planner({
                     data-out={!d.startsWith(period)}
                     data-today={d === today}
                     data-over={over === d}
-                    onDragOver={(e) => {
-                      if (drag && valid) {
-                        e.preventDefault();
-                        e.dataTransfer.dropEffect = "move";
-                        setOver(d);
-                      }
-                    }}
-                    onDragLeave={(e) => {
-                      if (!(
-                        e.relatedTarget instanceof Node &&
-                        e.currentTarget.contains(e.relatedTarget)
-                      ))
-                        setOver("");
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      if (
-                        valid &&
-                        drag &&
-                        e.dataTransfer.getData("text/plain") === drag.item.id
-                      )
-                        open(drag, d);
-                      clear();
-                    }}
                   >
                     <time dateTime={d}>{Number(d.slice(-2))}</time>
                     {scheduled
