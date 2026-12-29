@@ -615,6 +615,116 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
     200,
   );
   assert.equal((await call("workspace")).posts[0].date, manual.date);
+  const place = {
+    action: "place",
+    postId: review.posts[1].id,
+    version: (await call("workspace")).version,
+    date: localDay(9) + "T16:45",
+  };
+  assert.equal((await action(place, "viewer")).status, 403);
+  assert.equal((await action(place, "manager")).status, 200);
+  const proposed = (await call("workspace")).posts[1];
+  assert.equal(proposed.placed, true);
+  assert.equal(proposed.status, "In review");
+  assert.equal(proposed.date, place.date);
+  const pending = (await call("creative")).items.find(
+    (i: any) => i.state === "Review",
+  );
+  const movePending = {
+    action: "place",
+    id: pending.id,
+    rev: pending.rev,
+    date: localDay(8) + "T" + pending.date.slice(11),
+  };
+  assert.equal((await action(movePending)).status, 200);
+  assert.equal((await action(movePending)).status, 400);
+  const planned = (await call("creative")).items.find(
+    (i: any) => i.id === pending.id,
+  );
+  assert.equal(planned.placed, true);
+  assert.equal(planned.state, "Review");
+  assert.equal(planned.date, movePending.date);
+  const personal = (await call("previews", {})).runs
+    .filter((r: any) => r.status === "Complete")
+    .map((r: any) => r.candidate);
+  const mine = personal.find((i: any) => i.title === "Bali");
+  const secondRun = personal.find((i: any) => i.id !== mine.id);
+  assert.ok(mine && secondRun);
+  const row = (i: any) => ({ id: i.id, rev: i.rev });
+  assert.equal(
+    (await action({ ...row(mine), action: "delete" }, "manager")).status,
+    400,
+  );
+  const batch = {
+    action: "bulk",
+    operation: "reject",
+    rows: [row(mine), row(secondRun)],
+  };
+  assert.equal((await action(batch, "viewer")).status, 403);
+  assert.equal((await action(batch)).status, 200);
+  assert.equal((await action(batch)).status, 400);
+  const rejected = (await call("previews", {})).runs
+    .map((r: any) => r.candidate)
+    .filter((i: any) => i.state === "Rejected");
+  assert.equal(rejected.length, 2);
+  assert.equal(
+    (
+      await action({
+        ...batch,
+        operation: "delete",
+        rows: [row(rejected[0]), row(mine)],
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (await call("previews", {})).runs.filter(
+      (r: any) => r.candidate.state === "Rejected",
+    ).length,
+    2,
+  );
+  for (const i of rejected)
+    assert.equal((await action({ ...row(i), action: "restore" })).status, 200);
+  const generation = { id: mine.id, rev: 2, date: localDay(10) + "T13:30" };
+  const pair = {
+    action: "bulk",
+    operation: "approve",
+    checked: true,
+    rows: [generation, { ...row(planned), date: generation.date }],
+  };
+  assert.equal((await action(pair)).status, 400);
+  assert.equal((await call("workspace")).posts.length, 2);
+  pair.rows[1].date = localDay(10) + "T14:30";
+  assert.equal((await action({ ...pair, checked: false })).status, 400);
+  const booked = await action(pair);
+  assert.equal(booked.status, 200, JSON.stringify(booked));
+  assert.equal((await call("workspace")).posts.length, 4);
+  assert.equal(
+    (await call("previews", {})).runs.some(
+      (r: any) => r.candidate.id === mine.id,
+    ),
+    false,
+  );
+  const otherDraft = (await call("creative")).items.find(
+    (i: any) => i.state === "Draft",
+  );
+  assert.equal(
+    (
+      await action({
+        action: "bulk",
+        operation: "delete",
+        rows: [{ id: secondRun.id, rev: 2 }, row(otherDraft)],
+      })
+    ).status,
+    200,
+  );
+  assert.equal(
+    (await call("previews", {})).runs.some(
+      (r: any) => r.candidate.id === secondRun.id,
+    ),
+    false,
+  );
+  assert.ok((await call("preview-status", { id: secondRun.preview })).asset);
   assert.equal((await call("logout", {})).status, 200);
   assert.equal(
     (await pg.query("SELECT endpoint FROM studio_push")).rows.length,

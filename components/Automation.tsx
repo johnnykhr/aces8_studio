@@ -1,5 +1,6 @@
 import {
-  PreviewTasks,
+  readDraft,
+  trackPreview,
   Stamp,
   openedRun,
   switchRun,
@@ -24,6 +25,7 @@ import {
   Inbox,
   RefreshCw,
 } from "lucide-react";
+import { BatchDecision, type Batch } from "./BatchDecision";
 import { Planner, type PlanCard } from "./Planner";
 import { Schedule } from "./Schedule";
 import { api } from "../lib/client";
@@ -548,6 +550,12 @@ function DecisionDialog({
                 Choose a date and time next. Approval is saved when you confirm
                 the schedule.
               </p>
+              {(!item.caption.trim() || item.caption.length > 4000) && (
+                <p role="alert">
+                  Edit this item and add a caption of up to 4,000 characters
+                  before approving.
+                </p>
+              )}
               <label className="acClearance">
                 <input
                   type="checkbox"
@@ -594,7 +602,13 @@ function DecisionDialog({
               <button
                 type="submit"
                 className={rejection ? "acDanger" : "primary"}
-                disabled={busy || (approval && !checked)}
+                disabled={
+                  busy ||
+                  (approval &&
+                    (!checked ||
+                      !item.caption.trim() ||
+                      item.caption.length > 4000))
+                }
               >
                 {approval
                   ? "Approve & choose time"
@@ -645,6 +659,15 @@ export function Automation({ data, page, go, reload, queue }: Props) {
     [limit, more] = useState(24),
     [period, choose] = useState(month()),
     [search, find] = useState("");
+  const [batch, setBatch] = useState<Batch>(),
+    [picking, pick] = useState(false),
+    [selected, mark] = useState<string[]>([]),
+    [sort, order] = useState("Created"),
+    [desc, reverse] = useState(true),
+    [source, scope] = useState("All sources");
+  useEffect(() => {
+    if (page === "Contents") trackPreview();
+  }, [page]);
   const [draftId, resetDraft] = useState(0);
   const confirmDialog = useDialog();
   const owner = data.user.role === "admin",
@@ -677,6 +700,26 @@ export function Automation({ data, page, go, reload, queue }: Props) {
         rev: item?.rev,
         ...extra,
       });
+      const affected = batch?.items ?? (item ? [item] : []);
+      for (const i of affected)
+        if (i.preview) {
+          const main = readDraft(keyFor(data.user.id, "new"));
+          if (main.result?.id === i.preview || main.job?.id === i.preview)
+            storeDraft(keyFor(data.user.id, "new"), {
+              ...main,
+              result: undefined,
+              job: undefined,
+              file: "",
+              outputs: [],
+            });
+          storeDraft(keyFor(data.user.id, i.id));
+          if (openedRun(data.user.id) === "run-" + i.preview)
+            switchRun(data.user.id);
+        }
+      trackPreview();
+      setBatch(undefined);
+      mark([]);
+      pick(false);
       await Promise.all([
         refresh(true),
         [
@@ -688,13 +731,22 @@ export function Automation({ data, page, go, reload, queue }: Props) {
           "delete",
           "reschedule",
           "schedulePost",
+          "bulk",
+          "place",
+          "placeApproved",
           "generate",
         ].includes(action)
           ? reload()
           : undefined,
       ]);
       if (
-        ["approve", "reschedule", "schedulePost"].includes(action) &&
+        [
+          "approve",
+          "reschedule",
+          "schedulePost",
+          "place",
+          "placeApproved",
+        ].includes(action) &&
         "date" in extra &&
         typeof extra.date === "string"
       )
@@ -707,7 +759,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
         resetDraft((n) => n + 1);
       }
       say(res.message);
-      window.scrollTo(0, 0);
+      if (page !== "Content Planner") window.scrollTo(0, 0);
     } catch (e) {
       fail((e as Error).message);
       window.scrollTo(0, 0);
@@ -743,14 +795,74 @@ export function Automation({ data, page, go, reload, queue }: Props) {
       Check results
     </button>
   );
-  const matches = items.filter(
+  const previews = (queue.tasks?.runs ?? [])
+    .map((r) => r.candidate)
+    .filter(
+      (i) =>
+        i &&
+        (!i.file ||
+          (!items.some((j) => j.file === i.file) &&
+            !data.posts.some((j) => j.file === i.file))),
+    );
+  const sortable = (i: Candidate) =>
+    sort === "Created"
+      ? Date.parse(i.created || i.day + "T00:00:00+08:00")
+      : sort === "Scheduled"
+        ? i.date
+        : sort === "Status"
+          ? i.state
+          : i.title.toLowerCase();
+  const matches = [...previews, ...items]
+    .filter(
+      (i) =>
+        (source === "All sources" ||
+          (source === "My generations") === !!i.preview) &&
+        (filter === "All" || i.state === filter) &&
+        [i.title, i.caption, i.kind, ...i.channels]
+          .join(" ")
+          .toLowerCase()
+          .includes(search.trim().toLowerCase()),
+    )
+    .sort((a, b) => {
+      const x = sortable(a),
+        y = sortable(b);
+      return (x < y ? -1 : x > y ? 1 : 0) * (desc ? -1 : 1);
+    });
+  const visible = matches.slice(0, limit);
+  const eligible = (i: Candidate) =>
+    !["Approved", "Generating"].includes(i.state);
+  const removable = (i: Candidate) =>
+    eligible(i) &&
+    (!!i.preview ||
+      i.generated === true ||
+      ["Draft", "Rejected"].includes(i.state));
+  const chosen = matches.filter((i) => selected.includes(i.id) && eligible(i));
+  const available = visible.filter(eligible).slice(0, 100);
+  const all =
+    available.length > 0 && available.every((i) => selected.includes(i.id));
+  const toggle = (id: string) =>
+    mark((old) =>
+      old.includes(id)
+        ? old.filter((k) => k !== id)
+        : old.length < 100
+          ? [...old, id]
+          : old,
+    );
+  const selectSort = (name: string) => {
+    order(name);
+    reverse(name === sort ? !desc : ["Scheduled", "Created"].includes(name));
+  };
+  const reviewable = chosen.every(
     (i) =>
-      (filter === "All" || i.state === filter) &&
-      [i.title, i.caption, i.kind]
-        .join(" ")
-        .toLowerCase()
-        .includes(search.toLowerCase()),
+      i.state === "Review" &&
+      i.file &&
+      i.caption.trim() &&
+      i.caption.length <= 4000,
   );
+  function begin(operation: Batch["operation"]) {
+    fail("");
+    setBatch({ operation, items: chosen });
+  }
   function generate(i: Candidate) {
     const rate = modelFor(i.kind, r);
     if (!desk!.key || !data.storage || !r.budget) {
@@ -779,7 +891,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                 <Check />
               </button>
             )}
-            {["Draft", "Rejected"].includes(i.state) && (
+            {removable(i) && (
               <button
                 aria-label="Delete content"
                 title="Delete content"
@@ -791,7 +903,9 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                     message:
                       "“" +
                       i.title +
-                      "” will be removed from Contents for everyone. Media stays in the library.",
+                      "” will be removed " +
+                      (i.preview ? "from your generations." : "for everyone.") +
+                      " Media stays in the library.",
                     action: "Delete content",
                     accept: () => void act("delete", i),
                   })
@@ -823,6 +937,23 @@ export function Automation({ data, page, go, reload, queue }: Props) {
               title="Edit"
               aria-label="Edit"
               onClick={() => {
+                if (i.preview) {
+                  const r = queue.tasks?.runs.find((r) => r.id === i.preview);
+                  const key = keyFor(data.user.id, i.id);
+                  if (!Object.keys(readDraft(key)).length)
+                    storeDraft(key, {
+                      ...r?.context,
+                      ...i,
+                      job: i.file
+                        ? (r?.copy ?? {
+                            id: i.file,
+                            title: i.title,
+                            caption: i.caption,
+                            prompt: i.prompt,
+                          })
+                        : undefined,
+                    });
+                }
                 open(i);
                 say("");
                 fail("");
@@ -850,6 +981,18 @@ export function Automation({ data, page, go, reload, queue }: Props) {
   return (
     <div className="acDesk">
       {notice}
+      {batch && (
+        <BatchDecision
+          batch={batch}
+          busy={busy}
+          error={err}
+          cancel={() => {
+            setBatch(undefined);
+            fail("");
+          }}
+          submit={(extra) => void act("bulk", undefined, extra)}
+        />
+      )}
       {decision && (
         <DecisionDialog
           decision={decision}
@@ -863,6 +1006,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                 decision.item.kind === "Video" &&
                 decision.item.state === "Draft" &&
                 !desk.runs.some((run) => run.job === decision.item.id))) &&
+            !decision.item.preview &&
             !decision.item.references?.length &&
             !decision.item.file &&
             ["Draft", "Failed"].includes(decision.item.state)
@@ -885,7 +1029,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
           }}
         />
       )}
-      <fieldset disabled={busy} aria-busy={busy}>
+      <fieldset disabled={busy} aria-busy={busy && page !== "Content Planner"}>
         {page === "Command Centre" ? (
           <>
             <section className="acHero">
@@ -1086,12 +1230,22 @@ export function Automation({ data, page, go, reload, queue }: Props) {
             items={pending}
             period={period}
             setMonth={choose}
-            open={(card, day) => {
+            drop={(card, day) => {
+              const date = day + "T" + card.item.date.slice(11);
+              return act(
+                card.scheduled
+                  ? "reschedule"
+                  : card.approved
+                    ? "placeApproved"
+                    : "place",
+                card.item,
+                { postId: card.postId, version: card.version, date },
+              );
+            }}
+            open={(card) => {
               fail("");
               say("");
-              const item = day
-                ? { ...card.item, date: day + "T" + card.item.date.slice(11) }
-                : card.item;
+              const item = card.item;
               decide({
                 item,
                 action: can ? "approve" : "view",
@@ -1131,44 +1285,142 @@ export function Automation({ data, page, go, reload, queue }: Props) {
           )
         ) : (
           <>
-            {page === "Contents" && (
-              <PreviewTasks
-                person={data.user.id}
-                tasks={queue.tasks}
-                open={() => go("Creative Studio")}
-              />
+            {queue.tasks?.error && (
+              <p role="alert">
+                Could not refresh generations.{" "}
+                <button onClick={trackPreview}>Retry</button>
+              </p>
             )}
-            <div className="acToolbar">
+            <div className="acToolbar contentTools">
               <input
-                placeholder="Find a candidate"
-                aria-label="Search candidates"
+                type="search"
+                placeholder="Search contents"
+                aria-label="Search contents"
                 value={search}
-                onChange={(e) => find(e.target.value)}
+                onChange={(e) => {
+                  find(e.target.value);
+                  mark([]);
+                }}
               />
-              {
+              <select
+                aria-label="Filter by source"
+                value={source}
+                onChange={(e) => {
+                  scope(e.target.value);
+                  mark([]);
+                }}
+              >
+                {["All sources", "My generations", "Team contents"].map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Filter by status"
+                value={filter}
+                onChange={(e) => {
+                  select(e.target.value);
+                  mark([]);
+                }}
+              >
+                {[
+                  "All",
+                  "Draft",
+                  "Generating",
+                  "Review",
+                  "Approved",
+                  "Rejected",
+                  "Failed",
+                ].map((s) => (
+                  <option key={s} value={s}>
+                    {s === "All" ? "All statuses" : s}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Sort contents"
+                value={sort + (desc ? " ↓" : " ↑")}
+                onChange={(e) => {
+                  order(e.target.value.slice(0, -2));
+                  reverse(e.target.value.endsWith("↓"));
+                }}
+              >
+                {["Created", "Scheduled", "Title", "Status"].flatMap((s) =>
+                  [" ↓", " ↑"].map((d) => (
+                    <option key={s + d} value={s + d}>
+                      {s === "Created"
+                        ? d === " ↓"
+                          ? "Newest first"
+                          : "Oldest first"
+                        : s + d}
+                    </option>
+                  )),
+                )}
+              </select>
+              {can && (
+                <button
+                  className="primary"
+                  onClick={() => {
+                    pick(!picking);
+                    mark([]);
+                  }}
+                >
+                  {picking ? "Cancel selection" : "Select"}
+                </button>
+              )}
+              {!picking && (
                 <>
-                  <select
-                    aria-label="Filter by status"
-                    value={filter}
-                    onChange={(e) => select(e.target.value)}
-                  >
-                    {[
-                      "All",
-                      "Draft",
-                      "Generating",
-                      "Review",
-                      "Approved",
-                      "Rejected",
-                      "Failed",
-                    ].map((s) => (
-                      <option key={s}>{s}</option>
-                    ))}
-                  </select>
                   {planButton}
                   {collectButton}
                 </>
-              }
+              )}
             </div>
+            {picking && (
+              <div className="bulkBar">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={all}
+                    disabled={!available.length}
+                    onChange={() =>
+                      mark(all ? [] : available.slice(0, 100).map((i) => i.id))
+                    }
+                  />
+                  Select visible
+                </label>
+                <strong>{chosen.length} selected</strong>
+                <button
+                  disabled={!chosen.length || !reviewable}
+                  className="primary"
+                  onClick={() => begin("approve")}
+                >
+                  <Check />
+                  Approve
+                </button>
+                <button
+                  disabled={
+                    !chosen.length || chosen.some((i) => i.state === "Rejected")
+                  }
+                  onClick={() => begin("reject")}
+                >
+                  <X />
+                  Reject
+                </button>
+                <button
+                  disabled={!chosen.length || !chosen.every(removable)}
+                  onClick={() => begin("delete")}
+                >
+                  <Trash2 />
+                  Delete
+                </button>
+                <small>
+                  {chosen.length && !reviewable
+                    ? "Approval requires Review status, media and a caption. "
+                    : ""}
+                  Delete drafts, rejected items or unapproved generations. Up to
+                  100 at once.
+                </small>
+              </div>
+            )}
             <Monthly data={data} go={go} />
             {!matches.length && (
               <section className="box acEmpty">
@@ -1194,38 +1446,91 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                         "Status",
                         "Actions",
                       ].map((h) => (
-                        <th key={h} scope="col">
-                          {h}
+                        <th
+                          key={h}
+                          scope="col"
+                          aria-sort={
+                            sort === h
+                              ? desc
+                                ? "descending"
+                                : "ascending"
+                              : undefined
+                          }
+                        >
+                          {["Created", "Scheduled", "Status", "Title"].includes(
+                            h,
+                          ) ? (
+                            <button
+                              className="sortHeading"
+                              onClick={() => selectSort(h)}
+                            >
+                              {h}
+                              <span aria-hidden="true">
+                                {h === sort ? (desc ? "↓" : "↑") : "↕"}
+                              </span>
+                            </button>
+                          ) : (
+                            h
+                          )}
                         </th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
-                    {matches.slice(0, limit).map((i) => (
+                    {visible.map((i) => (
                       <tr
                         key={i.id}
+                        data-selected={picking && selected.includes(i.id)}
                         onClick={(e) => {
                           if (
                             !(e.target as Element).closest(
-                              "button,a,input,video[controls]",
+                              "button,a,label,input,video[controls]",
                             )
                           )
-                            decide({ action: "view", item: i });
+                            picking
+                              ? eligible(i) && toggle(i.id)
+                              : decide({ action: "view", item: i });
                         }}
                       >
                         <td>
-                          <Thumbnail item={i} />
+                          {picking ? (
+                            <label className="pickMedia">
+                              <input
+                                type="checkbox"
+                                aria-label={"Select " + i.title}
+                                checked={selected.includes(i.id)}
+                                disabled={
+                                  !eligible(i) ||
+                                  (!selected.includes(i.id) &&
+                                    chosen.length >= 100)
+                                }
+                                onChange={() => toggle(i.id)}
+                              />
+                              <Thumbnail item={i} />
+                            </label>
+                          ) : (
+                            <Thumbnail item={i} />
+                          )}
                         </td>
                         <th scope="row">
                           <button
                             type="button"
                             className="acOpenItem"
-                            aria-haspopup="dialog"
-                            onClick={() => decide({ action: "view", item: i })}
+                            aria-haspopup={picking ? undefined : "dialog"}
+                            onClick={() =>
+                              picking
+                                ? eligible(i) && toggle(i.id)
+                                : decide({ action: "view", item: i })
+                            }
                           >
                             {i.title}
                           </button>
                           <small>
+                            {i.preview
+                              ? "My generation · "
+                              : i.generated
+                                ? "Generated · "
+                                : ""}
                             {i.kind} · {i.channels.join(" · ")}
                           </small>
                           {i.issue && <small role="alert">{i.issue}</small>}
@@ -1249,7 +1554,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                             )}
                           </span>
                         </td>
-                        <td>{actions(i)}</td>
+                        <td>{!picking && actions(i)}</td>
                       </tr>
                     ))}
                   </tbody>

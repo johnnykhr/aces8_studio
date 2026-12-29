@@ -1,3 +1,4 @@
+import { generations } from "./generations";
 import { previewConfig } from "./waveCatalog";
 import { randomUUID } from "node:crypto";
 import { notify } from "./push";
@@ -548,10 +549,5 @@ export async function checkPreview(person: string, id: string) {
 }
 
 export async function previewList(person: string) {
-  return (
-    await q(
-      `SELECT r.id,r.started,r.status,r.model,p.context,p.copy FROM creative_runs r LEFT JOIN studio_previews p ON p.run=r.id WHERE r.job=$1 ORDER BY (r.status IN ('Submitting','Pending')) DESC,r.started DESC LIMIT 30`,
-      ["preview:" + person],
-    )
-  ).rows;
+  return generations(q, person);
 }

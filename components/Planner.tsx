@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from "motion/react";
 import { createPortal } from "react-dom";
 import { useRef, useEffect, useState } from "react";
 import {
@@ -15,6 +16,7 @@ export type PlanCard = {
   postId?: number;
   version?: number;
   scheduled: boolean;
+  approved?: boolean;
 };
 export function Planner({
   data,
@@ -22,17 +24,21 @@ export function Planner({
   period,
   setMonth,
   open,
+  drop,
 }: {
   data: Data;
   items: Candidate[];
   period: string;
   setMonth: (value: string) => void;
-  open: (card: PlanCard, day?: string) => void;
+  open: (card: PlanCard) => void;
+  drop: (card: PlanCard, day: string) => Promise<void>;
 }) {
   const today = localDay(),
-    [ghost, showGhost] = useState<{ x: number; y: number; title: string }>(),
+    [ghost, showGhost] = useState<{ x: number; y: number; item: Candidate }>(),
     [over, setOver] = useState(""),
     [term, search] = useState("");
+  const reduced = useReducedMotion();
+  const [moving, move] = useState<{ id: string; day: string }>();
   const can = data.user.role !== "viewer";
   const first = new Date(period + "-01T00:00:00Z");
   const month = (offset: number) =>
@@ -47,8 +53,10 @@ export function Planner({
     postId: p.id,
     version: data.version,
     scheduled: p.status === "Scheduled",
+    approved: p.status === "Approved",
     item: {
       id: "post-" + p.id,
+      placed: p.placed,
       rev: 0,
       day: p.date.slice(0, 10),
       state: p.status === "Scheduled" ? "Approved" : "Review",
@@ -67,11 +75,11 @@ export function Planner({
           : "Image",
     },
   });
-  const scheduled = data.posts
+  const booked = data.posts
     .filter((p) => p.status === "Scheduled" && p.date.startsWith(period))
     .map(asCard)
     .sort((a, b) => a.item.date.localeCompare(b.item.date));
-  const ready: PlanCard[] = [
+  const candidates: PlanCard[] = [
     ...items
       .filter((i) => i.state === "Review")
       .map((item) => ({ item, scheduled: false })),
@@ -79,6 +87,27 @@ export function Planner({
       .filter((p) => ["In review", "Approved"].includes(p.status) && p.file)
       .map(asCard),
   ];
+  const calendar = [
+    ...booked,
+    ...candidates.filter((c) => c.item.placed || c.item.id === moving?.id),
+  ]
+    .map((c) =>
+      c.item.id === moving?.id
+        ? {
+            ...c,
+            item: {
+              ...c.item,
+              placed: true,
+              date: moving.day + c.item.date.slice(10),
+            },
+          }
+        : c,
+    )
+    .filter((c) => c.item.date.startsWith(period))
+    .sort((a, b) => a.item.date.localeCompare(b.item.date));
+  const ready = candidates.filter(
+    (c) => !c.item.placed && c.item.id !== moving?.id,
+  );
   const matches = ready.filter(({ item }) =>
     [item.title, item.caption, ...item.channels]
       .join(" ")
@@ -133,7 +162,12 @@ export function Planner({
     const { item: i, scheduled } = card;
     const src = "/api/media/" + encodeURIComponent(i.file);
     return (
-      <button
+      <motion.button
+        layoutId={"planner-" + i.id}
+        layout="position"
+        transition={{ duration: reduced ? 0 : 0.28, ease: "easeOut" }}
+        data-dragging={ghost?.item.id === i.id}
+        data-proposed={!scheduled && !!i.placed}
         key={i.id}
         type="button"
         className="planTile"
@@ -157,7 +191,7 @@ export function Planner({
             return;
           p.moving = true;
           suppress.current = true;
-          showGhost({ x: e.clientX, y: e.clientY, title: p.card.item.title });
+          showGhost({ x: e.clientX, y: e.clientY, item: p.card.item });
           setOver(dayAt(e.clientX, e.clientY));
         }}
         onPointerUp={(e) => {
@@ -165,7 +199,15 @@ export function Planner({
           if (!p || p.id !== e.pointerId) return;
           const target = dayAt(e.clientX, e.clientY);
           clear();
-          if (p.moving && target) open(p.card, target);
+          if (p.moving && target && can && !moving) {
+            if (
+              (p.card.scheduled || p.card.item.placed) &&
+              target === p.card.item.date.slice(0, 10)
+            )
+              return;
+            move({ id: p.card.item.id, day: target });
+            void drop(p.card, target).finally(() => move(undefined));
+          }
         }}
         onLostPointerCapture={clear}
         onPointerCancel={clear}
@@ -202,33 +244,58 @@ export function Planner({
           <time dateTime={i.date + "+08:00"}>
             {scheduled
               ? i.date.slice(11)
-              : "Plan · " +
-                i.date.slice(8, 10) +
-                "/" +
-                i.date.slice(5, 7) +
-                " " +
-                i.date.slice(11)}
+              : i.placed
+                ? "Review · " + i.date.slice(11)
+                : "Plan · " +
+                  i.date.slice(8, 10) +
+                  "/" +
+                  i.date.slice(5, 7) +
+                  " " +
+                  i.date.slice(11)}
           </time>
         </span>
-      </button>
+      </motion.button>
     );
   }
   return (
     <div className="planWrap">
       {ghost &&
         createPortal(
-          <div
+          <motion.div
             aria-hidden="true"
             className="planGhost"
-            style={{
-              left: Math.max(4, Math.min(ghost.x + 8, window.innerWidth - 188)),
-              top: Math.max(4, ghost.y - 60),
+            initial={{
+              opacity: 0,
+              scale: 0.86,
+              x: ghost.x - 70,
+              y: ghost.y - 46,
             }}
+            animate={{
+              opacity: 1,
+              scale: 1,
+              rotate: reduced ? 0 : -3,
+              x: Math.max(5, Math.min(ghost.x - 70, window.innerWidth - 190)),
+              y: Math.max(5, ghost.y - 46),
+            }}
+            transition={
+              reduced
+                ? { duration: 0 }
+                : { type: "spring", stiffness: 850, damping: 44, mass: 0.45 }
+            }
           >
-            {ghost.title}
-            <br />
-            {over || "Choose a date"}
-          </div>,
+            {ghost.item.file && ghost.item.kind === "Image" && (
+              <img
+                alt=""
+                src={"/api/media/" + ghost.item.file + "?size=thumb"}
+              />
+            )}
+            <span>
+              <b>{ghost.item.title}</b>
+              <small>
+                {over || "Choose a date"} · {ghost.item.date.slice(11)}
+              </small>
+            </span>
+          </motion.div>,
           document.body,
         )}
       <section className="box planCalendar">
@@ -242,8 +309,9 @@ export function Planner({
               })}
             </h2>
             <small>
-              {scheduled.length} scheduled · {monthCount(data.posts, period)} /{" "}
-              {cap} approved · MYT
+              {booked.length} scheduled ·{" "}
+              {calendar.filter((c) => !c.scheduled).length} awaiting approval ·{" "}
+              {monthCount(data.posts, period)} / {cap} approved · MYT
             </small>
           </div>
           <div className="acActions">
@@ -260,7 +328,10 @@ export function Planner({
           </div>
         </div>
         {can && (
-          <p>Drag a card onto a date or tap it to choose a date and time.</p>
+          <p>
+            Drag to change the date. Posts in review still need approval. Click
+            a card to review or change the time.
+          </p>
         )}
         <div className="planScroll">
           <div className="planMonth">
@@ -284,7 +355,7 @@ export function Planner({
                     data-over={over === d}
                   >
                     <time dateTime={d}>{Number(d.slice(-2))}</time>
-                    {scheduled
+                    {calendar
                       .filter((c) => c.item.date.startsWith(d))
                       .map(tile)}
                   </div>

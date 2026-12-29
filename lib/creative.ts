@@ -69,6 +69,7 @@ export const defaults: Rules = {
 export const brief = z.object({
   title,
   kind: z.enum(["Image", "Video"]),
+  placed: z.boolean().optional(),
   references: z.array(z.string().min(1).max(50)).max(12).optional(),
   prompt: z.string().trim().min(3).max(2500),
   caption: z.string().max(4000),
@@ -81,6 +82,8 @@ export const brief = z.object({
 });
 export type Brief = z.infer<typeof brief>;
 export type Candidate = Brief & {
+  preview?: string;
+  generated?: boolean;
   slot?: number | null;
   id: string;
   day: string;

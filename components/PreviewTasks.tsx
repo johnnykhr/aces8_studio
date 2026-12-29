@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/client";
 import type { Asset } from "../lib/model";
-import type { Brief } from "../lib/creative";
+import type { Brief, Candidate } from "../lib/creative";
 import type { Values } from "../lib/catalog";
 export type Copy = {
   id: string;
@@ -21,6 +21,7 @@ export type Snapshot = Partial<Brief> & {
   added?: Asset[];
 };
 type Run = {
+  candidate: Candidate;
   id: string;
   status: string;
   model: string;
@@ -188,121 +189,5 @@ export function Stamp({
         {planned && clock ? " · Plan" : ""}
       </span>
     </time>
-  );
-}
-export function PreviewTasks({
-  person,
-  tasks,
-  open,
-}: {
-  person: string;
-  tasks: ReturnType<typeof usePreviewTasks>;
-  open: () => void;
-}) {
-  const [all, expand] = useState(false);
-  useEffect(() => {
-    trackPreview();
-  }, []);
-  if (!tasks || (!tasks.runs.length && !tasks.error)) return null;
-  const active = tasks.runs.filter((r) =>
-    ["Submitting", "Pending"].includes(r.status),
-  ).length;
-  const count = Math.max(active, 1);
-  return (
-    <section className="box cpTasks">
-      <div className="cpLine">
-        <h2>My generations{active ? " · " + active + " in progress" : ""}</h2>
-        <button onClick={trackPreview}>Refresh</button>
-      </div>
-      {tasks.error && <p role="alert">Could not refresh preview status.</p>}
-      {tasks.runs.slice(0, all ? undefined : count).map((r) => {
-        const pending = ["Submitting", "Pending"].includes(r.status),
-          ready = r.status === "Complete";
-        const title =
-          r.context?.title || r.copy?.title || r.context?.prompt || r.model;
-        return (
-          <div className="item" key={r.id}>
-            {ready && (
-              <span className="acThumb">
-                {/Video|t2v/.test(r.model) ? (
-                  <video muted preload="metadata" src={"/api/media/" + r.id} />
-                ) : (
-                  <img
-                    loading="lazy"
-                    alt=""
-                    src={"/api/media/" + r.id + "?size=thumb"}
-                  />
-                )}
-              </span>
-            )}
-            <div className="grow">
-              <b>{title.slice(0, 80)}</b>
-              <small>{r.model}</small>
-            </div>
-            <Stamp label="Created" value={r.started} />
-            <Stamp label="Scheduled" value={r.context?.date} planned />
-            <span className="pill">
-              {pending ? (
-                <span className="generating" role="status">
-                  Generating…
-                </span>
-              ) : ready ? (
-                "Ready to preview"
-              ) : (
-                r.status
-              )}
-            </span>
-            <button
-              onClick={() => {
-                const main = readDraft(keyFor(person, "new"));
-                switchRun(
-                  person,
-                  main.job?.id === r.id || main.result?.id === r.id
-                    ? undefined
-                    : "run-" + r.id,
-                );
-                const key = keyFor(person);
-                const previous = readDraft(key);
-                if (previous.job?.id !== r.id && previous.result?.id !== r.id) {
-                  const copy = r.copy ?? {
-                    id: r.id,
-                    title: r.context?.title || "",
-                    caption: "",
-                    prompt: r.context?.prompt || "",
-                  };
-                  storeDraft(key, {
-                    kind: /Video|t2v/.test(r.model) ? "Video" : "Image",
-                    ...r.context,
-                    ...(r.context?.date
-                      ? {}
-                      : {
-                          date:
-                            new Date(Date.now() + 3 * 86400000 + 28800000)
-                              .toISOString()
-                              .slice(0, 10) + "T18:00",
-                        }),
-                    job: ready || pending ? copy : undefined,
-                  });
-                }
-                open();
-              }}
-            >
-              {pending
-                ? "View progress"
-                : ready
-                  ? "Open preview"
-                  : "Open draft"}
-            </button>
-          </div>
-        );
-      })}
-      {tasks.runs.length > count && (
-        <button onClick={() => expand(!all)}>
-          {all
-            ? "Show less"
-            : "Show recent generations (" + tasks.runs.length + ")"}
-        </button>
-      )}
-    </section>
   );
 }

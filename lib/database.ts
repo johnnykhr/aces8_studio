@@ -1,6 +1,7 @@
 import { Pool } from "pg";
 let pool: Pool;
 export const schema = [
+  "CREATE TABLE IF NOT EXISTS studio_preview_state(run text PRIMARY KEY,state text NOT NULL,rev int NOT NULL,note text)",
   "CREATE TABLE IF NOT EXISTS studio_references(person text,fileid text,url text NOT NULL,created timestamptz DEFAULT now(),PRIMARY KEY(person,fileid))",
   "CREATE TABLE IF NOT EXISTS studio_previews(run text PRIMARY KEY,context jsonb NOT NULL,copy jsonb)",
   "CREATE TABLE IF NOT EXISTS creative_rules(id int primary key,version int default 0,settings jsonb)",
