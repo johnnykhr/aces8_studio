@@ -140,8 +140,10 @@ export function Team({ data, reload, report }: Props) {
           <div className="item" key={u.id}>
             <b>{u.name}</b>
             <span className="grow">{u.email}</span>
-            <span className="pill">{!u.active ? "Disabled" : u.role}</span>
-            {admin && u.active && u.role !== "admin" && (
+            <span className="pill">
+              {!u.active ? "Disabled" : u.id === "owner" ? "Owner" : u.role}
+            </span>
+            {admin && u.active && u.id !== "owner" && u.id !== data.user.id && (
               <button onClick={() => disable(u)}>Disable</button>
             )}
           </div>
@@ -169,8 +171,10 @@ export function Team({ data, reload, report }: Props) {
         >
           <h2>Invite a member</h2>
           <p>
-            Managers can edit shared content and upload files. Viewers can read
-            and download. Disable a member before reissuing access.
+            Admins have full owner access, including team management and
+            automation settings. Managers can edit, approve and schedule
+            content. Both can enable notifications. Viewers can read and
+            download. Disable a member before reissuing access.
           </p>
           <div className="pair">
             <label>
@@ -187,6 +191,7 @@ export function Team({ data, reload, report }: Props) {
             <select name="role">
               <option value="viewer">Viewer</option>
               <option value="manager">Manager</option>
+              <option value="admin">Admin</option>
             </select>
           </label>
           <button className="primary">Create invitation</button>

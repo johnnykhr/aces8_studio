@@ -89,7 +89,7 @@ export async function notify(target: Exclude<Target, "test">, count: number) {
   try {
     const rows = (
       await q(
-        "SELECT p.subscription FROM studio_push p JOIN studio_users u ON u.id=p.person WHERE u.active AND u.role='admin'",
+        "SELECT p.subscription FROM studio_push p JOIN studio_users u ON u.id=p.person WHERE u.active AND u.role IN ('admin','manager')",
       )
     ).rows;
     if (!rows.length) return;

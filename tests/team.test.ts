@@ -57,6 +57,34 @@ test("owner setup, invitations, permissions, conflicting edits and revocation", 
   assert.equal(after.user.email, user.email);
   assert.equal(after.team[0].name, "Johnny");
   assert.match(after.log[0], /Changed username to Johnny/);
+  const admin = { name: "Admin", email: "admin@example.test", role: "admin" };
+  const invite = await call("invite", admin, owner.cookie);
+  const session = await call("activate", {
+    email: admin.email,
+    password: secret(),
+    code: invite.body.code,
+  });
+  assert.ok(session.cookie);
+  assert.equal(
+    (
+      await call(
+        "invite",
+        { ...admin, email: "another@example.test" },
+        session.cookie,
+      )
+    ).status,
+    200,
+  );
+  for (const email of [user.email, admin.email])
+    assert.equal(
+      (await call("disable", { email }, session.cookie)).status,
+      403,
+    );
+  assert.equal((await call("disable", admin, owner.cookie)).status, 200);
+  assert.equal(
+    (await call("workspace", undefined, session.cookie)).status,
+    401,
+  );
   const change = {
     version: 0,
     message: "Task created",

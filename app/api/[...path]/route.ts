@@ -146,7 +146,8 @@ async function route(req: NextRequest) {
         msg,
       ]);
     if (write && path === "push") {
-      if (user.role !== "admin") return fail("Owner required", 403);
+      if (!["admin", "manager"].includes(user.role))
+        return fail("Manager or admin required", 403);
       return json(await managePush(user.id, token, b));
     }
     if (write && path === "profile") {
@@ -294,7 +295,7 @@ async function route(req: NextRequest) {
           (!videoTester && ["generate", "collect"].includes(b.action))) &&
         user.role !== "admin"
       )
-        return fail("Owner required", 403);
+        return fail("Admin required", 403);
       if (b.action === "generate")
         return json({
           message: await generate(
@@ -316,10 +317,15 @@ async function route(req: NextRequest) {
       if (user.role !== "admin") return fail("Administrator required", 403);
       const address = email.parse(b.email);
       if (path === "disable") {
-        await q(
-          "UPDATE studio_users SET active=false,invite=null WHERE email=$1 AND role!='admin'",
-          [address],
+        const disabled = await q(
+          "UPDATE studio_users SET active=false,invite=null WHERE email=$1 AND id!='owner' AND id!=$2 RETURNING id",
+          [address, user.id],
         );
+        if (!disabled.rows.length)
+          return fail("Cannot disable this account", 403);
+        await q("DELETE FROM studio_push WHERE person=$1", [
+          disabled.rows[0].id,
+        ]);
         await q(
           "DELETE FROM studio_sessions WHERE person IN (SELECT id FROM studio_users WHERE NOT active)",
         );
@@ -328,12 +334,12 @@ async function route(req: NextRequest) {
       }
       const code = secret();
       const changed = await q(
-        `INSERT INTO studio_users(id,email,name,role,invite,deadline) VALUES($1,$2,$3,$4,$5,now()+interval '24 hours') ON CONFLICT(email) DO UPDATE SET name=excluded.name,role=excluded.role,invite=excluded.invite,deadline=excluded.deadline,active=true,pass=null WHERE studio_users.role!='admin' AND (NOT studio_users.active OR studio_users.pass IS NULL) RETURNING id`,
+        `INSERT INTO studio_users(id,email,name,role,invite,deadline) VALUES($1,$2,$3,$4,$5,now()+interval '24 hours') ON CONFLICT(email) DO UPDATE SET name=excluded.name,role=excluded.role,invite=excluded.invite,deadline=excluded.deadline,active=true,pass=null WHERE studio_users.id!='owner' AND (NOT studio_users.active OR studio_users.pass IS NULL) RETURNING id`,
         [
           randomUUID(),
           address,
           title.parse(b.name),
-          z.enum(["manager", "viewer"]).parse(b.role),
+          z.enum(["admin", "manager", "viewer"]).parse(b.role),
           hash(code),
         ],
       );

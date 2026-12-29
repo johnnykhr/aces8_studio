@@ -520,8 +520,8 @@ function Setup({
             </label>
             <p>
               Manual runs require separate confirmation. Zero budget blocks all
-              generation. Owners and managers share 30 approvals per calendar
-              month.
+              generation. Owners, admins and managers share 30 approvals per
+              calendar month.
             </p>
           </>
         )}
@@ -536,7 +536,7 @@ function Setup({
           </button>
         )}
       </fieldset>
-      {!owner && <p>Only the owner can change these settings.</p>}
+      {!owner && <p>Only owners and admins can change these settings.</p>}
     </form>
   );
 }

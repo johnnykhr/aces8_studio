@@ -86,7 +86,7 @@ export function validateBoard(posts: Post[], old: Post[], admin: boolean) {
       (p) => counted(p) && !posts.some((v) => v.id === p.id && counted(v)),
     )
   )
-    throw new Notice("Only the owner can withdraw approved content.");
+    throw new Notice("Only owners and admins can withdraw approved content.");
   for (const month of new Set(
     posts.filter(counted).map((p) => p.date.slice(0, 7)),
   )) {
@@ -114,7 +114,7 @@ export async function editDesk(user: User, b: any) {
         msg,
       ]);
     if (b.action === "rules") {
-      if (!admin) throw new Notice("Owner required.");
+      if (!admin) throw new Notice("Admin required.");
       if (b.version !== version)
         throw new Notice("Settings changed. Refresh first.");
       const r = settings.parse(b.rules);

@@ -105,7 +105,7 @@ const steps = [
   ],
   [
     "Approval Inbox",
-    "The owner checks each piece and schedules up to 30 per calendar month. Reserve the rest for later. Publishing is manual.",
+    "Owners, admins and managers review content and schedule up to 30 per calendar month. Reserve the rest for later. Publishing is manual.",
   ],
   [
     "Overview",
@@ -113,7 +113,7 @@ const steps = [
   ],
   [
     "Content",
-    "Choose New post, set channels and captions, then save a draft. Managers and the owner can edit. Viewers have read-only access.",
+    "Choose New post, set channels and captions, then save a draft. Owners, admins and managers can edit. Viewers have read-only access.",
   ],
   [
     "Media library",
@@ -141,7 +141,7 @@ const steps = [
   ],
   [
     "Team",
-    "The owner can issue one-time invitation codes and disable access. Share codes privately. Team members choose Use invitation at sign-in.",
+    "Owners and admins can issue one-time invitation codes and disable access. Share codes privately. Team members choose Use invitation at sign-in.",
   ],
   [
     "Settings",
@@ -466,9 +466,7 @@ export default function Studio() {
               <b>{page}</b>
             </div>
             <div className="row">
-              {d.user.role === "admin" && (
-                <Notifications data={d} visit={visit} />
-              )}
+              {can && <Notifications data={d} visit={visit} />}
               <button
                 aria-label="Refresh"
                 onClick={() => {
@@ -504,7 +502,8 @@ export default function Studio() {
                   {page === "Overview" ? "Welcome, " + d.user.name : page}
                 </h1>
                 <p>
-                  {today()} · MYT · {d.user.role}
+                  {today()} · MYT ·{" "}
+                  {d.user.id === "owner" ? "Owner" : d.user.role}
                   {(page === "Settings" || page === "My profile") &&
                     process.env.NEXT_PUBLIC_VERCEL_ENV && (
                       <>

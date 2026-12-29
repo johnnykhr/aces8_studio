@@ -74,7 +74,7 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
   const push = (action: string) =>
     call("push", { action, endpoint, subscription });
   assert.equal(
-    (await call("push", { action: "enable", subscription }, "manager")).status,
+    (await call("push", { action: "enable", subscription }, "viewer")).status,
     403,
   );
   assert.equal(
@@ -86,6 +86,20 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
     ).status,
     400,
   );
+  const managerEndpoint = endpoint + "-manager";
+  assert.equal(
+    (
+      await call(
+        "push",
+        {
+          action: "enable",
+          subscription: { ...subscription, endpoint: managerEndpoint },
+        },
+        "manager",
+      )
+    ).enabled,
+    true,
+  );
   const status = await push("status");
   assert.equal(status.enabled, false);
   assert.ok(status.publicKey);
@@ -94,6 +108,22 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
   assert.equal((await push("status")).publicKey, status.publicKey);
   assert.equal((await push("test")).sent, true);
   assert.deepEqual(deliveries.pop(), { target: "test", count: 0 });
+  const { notify } = await import("../lib/push");
+  await notify("content", 1);
+  assert.deepEqual(
+    deliveries.splice(0),
+    Array(2).fill({ target: "content", count: 1 }),
+  );
+  assert.equal(
+    (
+      await call(
+        "push",
+        { action: "disable", endpoint: managerEndpoint },
+        "manager",
+      )
+    ).enabled,
+    false,
+  );
   delete process.env.WAVESPEED_API_KEY;
   const missing = await action({
     action: "rules",
@@ -207,6 +237,7 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
       (i: any) => i.id === video.id,
     );
     assert.deepEqual(deliveries.pop(), { target: "inbox", count: 1 });
+
     assert.equal(finished.state, "Review");
     assert.equal(finished.caption, "Coastal light");
     assert.ok(finished.file);
