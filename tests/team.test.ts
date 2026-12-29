@@ -69,6 +69,36 @@ test("owner setup, invitations, permissions, conflicting edits and revocation", 
     code: invite.body.code,
   });
   assert.ok(session.cookie);
+  const before = (await call("workspace", undefined, owner.cookie)).body;
+  const ids = before.activityIds.slice(0, 2);
+  assert.equal(ids.length, 2);
+  assert.equal(
+    (await call("activity/delete", { ids }, session.cookie)).status,
+    403,
+  );
+  assert.equal(
+    (await call("activity/delete", { ids: [] }, owner.cookie)).status,
+    400,
+  );
+  assert.equal(
+    (await call("activity/delete", { ids }, owner.cookie)).body.removed,
+    2,
+  );
+  assert.equal(
+    (await call("activity/delete", { ids }, owner.cookie)).body.removed,
+    0,
+  );
+  const visible = (await call("workspace", undefined, session.cookie)).body;
+  assert.equal(visible.activityIds, undefined);
+  assert.deepEqual(visible.log, before.log.slice(2));
+  assert.equal(
+    (
+      await pg.query(
+        "SELECT id FROM studio_events WHERE deleted_at IS NOT NULL",
+      )
+    ).rows.length,
+    2,
+  );
   assert.equal(
     (
       await call(

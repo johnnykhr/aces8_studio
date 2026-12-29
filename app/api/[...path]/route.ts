@@ -170,6 +170,30 @@ async function route(req: NextRequest) {
         return fail("Manager or admin required", 403);
       return json(await managePush(user.id, token, b));
     }
+    if (write && path === "activity/delete") {
+      if (user.id !== "owner")
+        return fail("Only the Owner can delete activity.", 403);
+      const parsed = z
+        .object({
+          ids: z
+            .array(
+              z
+                .string()
+                .regex(/^[1-9][0-9]{0,18}$/)
+                .refine((s) => s.length < 19 || s <= "9223372036854775807"),
+            )
+            .min(1)
+            .max(150),
+        })
+        .strict()
+        .safeParse(b);
+      if (!parsed.success) return fail("Select valid activity entries.");
+      const result = await q(
+        "UPDATE studio_events SET deleted_at=now() WHERE id=ANY($1::bigint[]) AND deleted_at IS NULL RETURNING id",
+        [parsed.data.ids],
+      );
+      return json({ removed: result.rows.length });
+    }
     if (write && path === "profile") {
       const result = z
         .object({
@@ -207,7 +231,7 @@ async function route(req: NextRequest) {
           ARRAY(SELECT row_to_json(f) FROM
             (SELECT id,name,folder,bytes,split_part(path,'.',-1) AS ext FROM studio_files WHERE ready ORDER BY folder,name) f) AS files,
           ARRAY(SELECT row_to_json(e) FROM
-            (SELECT created,person,message FROM studio_events ORDER BY id DESC LIMIT 150) e) AS events
+            (SELECT id::text AS event_id,created,person,message FROM studio_events WHERE deleted_at IS NULL ORDER BY id DESC LIMIT 150) e) AS events
         FROM studio_board WHERE id=1`);
       return json({
         ...board.content,
@@ -218,6 +242,10 @@ async function route(req: NextRequest) {
         files: board.files,
         folders: board.folders,
         storage: !!process.env.BLOB_READ_WRITE_TOKEN,
+        activityIds:
+          user.id === "owner"
+            ? board.events.map((e: { event_id: string }) => e.event_id)
+            : undefined,
         log: board.events.map(
           (l: { created: string; person: string; message: string }) =>
             new Date(l.created).toLocaleString("en-MY", {

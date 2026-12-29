@@ -1,3 +1,4 @@
+import { api } from "../lib/client";
 import { useDialog } from "./StudioDialogs";
 import { useState } from "react";
 import { Data, Post, stages } from "../lib/model";
@@ -77,7 +78,106 @@ function Chart({ posts }: { posts: Post[] }) {
     </div>
   );
 }
+function Activity({
+  data,
+  reload,
+}: {
+  data: Data;
+  reload: () => Promise<void>;
+}) {
+  const confirm = useDialog();
+  const [term, setTerm] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const ids = data.user.id === "owner" ? data.activityIds : undefined;
+  const rows = data.log
+    .map((label, i) => ({ label, id: ids?.[i] }))
+    .filter((row) =>
+      row.label.toLowerCase().includes(term.trim().toLowerCase()),
+    );
+  const chosen = rows.filter((row) => row.id && selected.includes(row.id));
+  async function remove() {
+    setBusy(true);
+    try {
+      const { removed } = await api("activity/delete", {
+        ids: chosen.map((row) => row.id),
+      });
+      setSelected([]);
+      await reload();
+      setStatus(
+        removed === 1 ? "1 entry deleted." : removed + " entries deleted.",
+      );
+    } catch (e) {
+      setStatus((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="box">
+      <div className="row" style={{ flexWrap: "wrap" }}>
+        <input
+          type="search"
+          className="grow"
+          style={{ minWidth: 0, flexBasis: 180 }}
+          placeholder="Search activity"
+          aria-label="Search activity"
+          value={term}
+          onChange={(e) => {
+            setTerm(e.target.value);
+            setSelected([]);
+            setStatus("");
+          }}
+        />
+        {ids && (
+          <button
+            disabled={busy || !chosen.length}
+            onClick={() =>
+              confirm({
+                kind: "remove",
+                title: "Delete selected activity?",
+                message:
+                  "These entries will disappear for everyone. Team access and posts will stay unchanged.",
+                details: chosen.map(
+                  ({ label }, i) => [String(i + 1), label] as [string, string],
+                ),
+                action: "Delete selected",
+                accept: remove,
+              })
+            }
+          >
+            Delete selected ({chosen.length})
+          </button>
+        )}
+      </div>
+      <small role="status">{status}</small>
+      {rows.map(({ label, id }, i) => (
+        <div className="item" key={id ?? i}>
+          {id && (
+            <input
+              type="checkbox"
+              disabled={busy}
+              aria-label={"Select " + label}
+              checked={selected.includes(id)}
+              onChange={(e) =>
+                setSelected(
+                  e.target.checked
+                    ? [...selected, id]
+                    : selected.filter((v) => v !== id),
+                )
+              }
+            />
+          )}
+          <span style={{ overflowWrap: "anywhere" }}>{label}</span>
+        </div>
+      ))}
+      {!rows.length && (term ? "No matching activity." : "No activity yet.")}
+    </div>
+  );
+}
 export function Board({
+  reload,
   data,
   page,
   go,
@@ -87,6 +187,7 @@ export function Board({
   filter,
   setFilter,
 }: {
+  reload: () => Promise<void>;
   data: Data;
   page: string;
   go: (name: string) => void;
@@ -230,17 +331,7 @@ export function Board({
     </div>
   );
   if (page === "Tasks") return tasks;
-  if (page === "Activity")
-    return (
-      <div className="box">
-        {data.log.map((s, i) => (
-          <div className="item" key={i}>
-            {s}
-          </div>
-        ))}
-        {!data.log.length && "No activity yet."}
-      </div>
-    );
+  if (page === "Activity") return <Activity data={data} reload={reload} />;
   if (page === "Analytics") {
     const live = posts.filter((p) => p.status === "Published");
     return (

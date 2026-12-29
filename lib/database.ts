@@ -18,6 +18,7 @@ export const schema = [
   "CREATE TABLE IF NOT EXISTS studio_folders(path text primary key)",
   "CREATE TABLE IF NOT EXISTS studio_files(id text primary key,person text references studio_users(id),path text unique,name text,folder text,bytes int,ready boolean default false)",
   "CREATE TABLE IF NOT EXISTS studio_events(id bigserial primary key,person text,message text,created timestamptz default now())",
+  "IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='studio_events'::regclass AND attname='deleted_at' AND NOT attisdropped) THEN ALTER TABLE studio_events ADD COLUMN IF NOT EXISTS deleted_at timestamptz; END IF",
   `INSERT INTO studio_board(id,content) VALUES(1,'{"posts":[],"tasks":[]}') ON CONFLICT DO NOTHING`,
 ];
 export type Query = (sql: string, params?: any[]) => Promise<{ rows: any[] }>;

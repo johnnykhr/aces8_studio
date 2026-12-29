@@ -644,6 +644,7 @@ export default function Studio() {
               </>
             ) : (
               <Board
+                reload={reload}
                 data={d}
                 page={page}
                 go={go}
