@@ -490,7 +490,84 @@
   width: 18px;
   height: 18px;
 }
-@container (max-width: 660px) {
+
+.acTableWrap {
+  margin-top: 12px;
+}
+.acTable :is(td, th) {
+  padding: 7px 8px;
+}
+.acTable :is(td, th):first-child {
+  width: 66px;
+}
+.acTable .acThumb,
+.acTable .acThumb :is(img, video),
+.cpTasks .acThumb,
+.cpTasks .acThumb :is(img, video) {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+}
+.acTable th[scope="row"] {
+  font-size: 13px;
+  min-width: 110px;
+}
+.acTable .acOpenItem {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.acTable th small {
+  font-size: 11px;
+  margin-top: 2px;
+}
+.acTable .acRowButtons {
+  gap: 4px;
+}
+.acTable .acRowButtons button {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+}
+.acTable .acRowButtons svg {
+  width: 16px;
+  height: 16px;
+}
+.acTable :is(td, th):last-child {
+  width: 148px;
+  padding-right: 10px;
+}
+.acTable :is(td, th):is(:nth-child(3), :nth-child(4)) {
+  width: 91px;
+}
+.acTable :is(td, th):nth-child(5) {
+  width: 96px;
+}
+.cpStamp {
+  display: block;
+  font-size: 12px;
+  white-space: nowrap;
+  color: #294766;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+.cpStamp span {
+  display: block;
+  color: #546982;
+  font-size: 11px;
+}
+.cpTasks .cpStamp:before {
+  content: attr(data-label);
+  display: block;
+  font-size: 10px;
+  color: #546982;
+}
+.cpTasks .cpStamp span {
+  display: inline;
+  margin-left: 5px;
+}
+@container (max-width:710px) {
   .acTable,
   .acTable tbody {
     display: block;
@@ -504,9 +581,9 @@
   }
   .acTable tbody tr {
     display: grid;
-    grid-template-columns: 64px minmax(0, 1fr);
-    gap: 4px 12px;
-    padding: 14px;
+    grid-template-columns: 50px minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px 8px;
+    padding: 10px;
   }
   .acTable tbody :is(td, th) {
     width: auto !important;
@@ -514,44 +591,37 @@
     padding: 0 !important;
     align-self: center;
   }
-  .acTable tbody td:first-child {
-    grid-row: 1/3;
-    align-self: start;
-  }
-  .acTable .acThumb,
-  .acTable .acThumb :is(img, video) {
-    width: 64px;
-    height: 64px;
+  .acTable tbody th {
+    grid-column: 2/-1;
   }
   .acTable tbody td:nth-child(3) {
     grid-column: 2;
-    font-size: 12px;
-    color: #526982;
   }
   .acTable tbody td:nth-child(4) {
+    grid-column: 3;
+  }
+  .acTable .cpStamp:before {
+    content: attr(data-label);
+    display: block;
+    font-size: 10px;
+    color: #536682;
+  }
+  .acTable tbody td:nth-child(5) {
     grid-column: 1/-1;
     grid-row: 3;
     justify-self: start;
-    margin-top: 6px;
   }
   .acTable tbody td:last-child {
     grid-column: 1/-1;
     grid-row: 3;
     justify-self: end;
-    margin-top: 6px;
   }
   .acTable .acRowButtons button {
-    width: 44px;
-    height: 44px;
-  }
-  .acTable .acRowButtons:empty {
-    display: none;
+    width: 36px;
+    height: 36px;
   }
 }
-@container (max-width: 290px) {
-  .acTable tbody tr {
-    padding: 10px;
-  }
+@container (max-width:280px) {
   .acTable tbody td:last-child {
     grid-row: 4;
   }

@@ -84,6 +84,7 @@ export type Candidate = Brief & {
   slot?: number | null;
   id: string;
   day: string;
+  created?: string | null;
   rev: number;
   state:
     | "Draft"

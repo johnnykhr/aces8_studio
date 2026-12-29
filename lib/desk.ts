@@ -28,7 +28,7 @@ export async function desk() {
   const [rules, items, runs] = await Promise.all([
     config(query),
     query(
-      "SELECT id,day,slot,rev,state,issue,postid,brief FROM creative_jobs ORDER BY day DESC,slot NULLS FIRST,id",
+      "SELECT id,day,created_at AS created,slot,rev,state,issue,postid,brief FROM creative_jobs ORDER BY day DESC,slot NULLS FIRST,created_at DESC NULLS LAST,id",
     ),
     query(
       "SELECT day,model,cost,status,job FROM creative_runs ORDER BY started DESC LIMIT 3000",

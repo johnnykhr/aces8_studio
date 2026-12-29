@@ -1,3 +1,4 @@
+import { transferImage } from "../lib/reference";
 import { randomUUID, randomBytes, createECDH } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -290,6 +291,14 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
                       duration: { type: "integer", enum: [5, 8] },
                       size: { type: "string" },
                       num_images: { type: "integer" },
+                      ...(i
+                        ? {
+                            images: {
+                              type: "array",
+                              items: { type: "string" },
+                            },
+                          }
+                        : {}),
                     },
                     required: ["prompt"],
                   },
@@ -322,6 +331,10 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
         .status,
       400,
     );
+    const created = (await call("creative")).items.find(
+      (i: any) => i.id === a.id,
+    ).created;
+    assert.ok(Number.isFinite(Date.parse(created)));
     const before = (await call("creative")).items.length;
     for (const role of ["manager", "viewer"])
       assert.equal((await call("preview", preview, role)).status, 403);
@@ -342,7 +355,20 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
       (await call("preview", { ...preview, id: existing })).status,
       400,
     );
-    const draft = await call("preview", preview);
+    assert.equal(
+      (await call("preview", { ...preview, reference: existing })).status,
+      400,
+    );
+    const draft = await call("preview", {
+      ...preview,
+      context: { title: "Bali", caption: "Original caption" },
+    });
+    const active = (await call("previews", {})).runs[0];
+    assert.equal(active.status, "Pending");
+    assert.equal(active.context.title, "Bali");
+    assert.equal(active.context.settings.duration, 8);
+    assert.equal(active.copy.caption, "Coastal light");
+    assert.equal((await call("previews", {}, "viewer")).status, 403);
     assert.equal(draft.caption, "Coastal light", JSON.stringify(draft));
     assert.equal((await call("preview", preview)).status, 400);
     assert.match(
@@ -351,6 +377,8 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
     );
     const checked = await call("preview-status", { id: preview.id });
     assert.equal(checked.asset.id, preview.id);
+    assert.equal(checked.copy.caption, "Coastal light");
+    assert.equal((await call("previews", {})).runs[0].status, "Complete");
     assert.equal(checked.asset.ext, "mp4");
     assert.equal((await call("creative")).items.length, before);
     assert.equal(deliveries.length, 0);
@@ -359,7 +387,13 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
         if (String(url).endsWith("/model/price"))
           return Response.json({ data: { price: 0.006 } });
         assert.match(String(url), /flux-schnell/);
-        assert.equal(JSON.parse(String(init.body)).prompt, preview.prompt);
+        assert.match(
+          JSON.parse(String(init.body)).prompt,
+          /preserve it exactly/,
+        );
+        assert.deepEqual(JSON.parse(String(init.body)).images, [
+          "https://cdn.wavespeed.ai/logo.png",
+        ]);
         return Response.json({ data: { id: "image" } });
       }
       if (String(url).includes("predictions/"))
@@ -384,7 +418,16 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
       settings: { num_images: 2 },
       options: {},
     };
-    assert.equal((await call("preview", image)).status, 200);
+    await pg.query(
+      "INSERT INTO studio_files(id,name,path,ready) VALUES('ref','logo.png','studio/logo.png',true)",
+    );
+    await pg.query(
+      "INSERT INTO studio_references(person,fileid,url) VALUES('admin','ref','https://cdn.wavespeed.ai/logo.png')",
+    );
+    assert.equal(
+      (await call("preview", { ...image, reference: "ref" })).status,
+      200,
+    );
     await collect(async () => {}, undefined, image.id);
     assert.equal(
       (await call("preview-status", { id: image.id })).extras.length,
@@ -395,6 +438,28 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
       "png",
     );
     assert.equal(deliveries.length, 0);
+    global.fetch = async (url, init) => {
+      if (String(url).endsWith("media/uploads")) {
+        assert.equal(JSON.parse(String(init?.body)).size, 12);
+        return Response.json({
+          data: {
+            download_url: "https://cdn.wavespeed.ai/logo.png",
+            upload: {
+              url: "https://storage.test/put",
+              method: "PUT",
+              headers: { "Content-Type": "image/png" },
+            },
+          },
+        });
+      }
+      assert.equal(init?.method, "PUT");
+      assert.equal(new Headers(init?.headers).has("Authorization"), false);
+      return new Response(null, { status: 204 });
+    };
+    assert.equal(
+      await transferImage(new ArrayBuffer(12), "png"),
+      "https://cdn.wavespeed.ai/logo.png",
+    );
     await assert.rejects(downloadOutput("https://example.com/unsafe", false));
   } finally {
     global.fetch = original;

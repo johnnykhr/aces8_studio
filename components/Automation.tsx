@@ -1,3 +1,12 @@
+import {
+  PreviewTasks,
+  Stamp,
+  openedRun,
+  switchRun,
+  usePreviewTasks,
+  keyFor,
+  storeDraft,
+} from "./PreviewTasks";
 import { Composer } from "./Composer";
 import { useDialog } from "./StudioDialogs";
 import { useState, useEffect, useRef, useCallback } from "react";
@@ -111,7 +120,12 @@ export function useQueue(data: Data | undefined, active: boolean) {
   useEffect(() => {
     if (active && Date.now() - loaded.current > 10000) void refresh();
   }, [data, active, refresh]);
-  return { ...(snapshot?.scope === scope ? snapshot : {}), refresh };
+  const tasks = usePreviewTasks(
+    data && (data.user.role === "admin" || snapshot?.desk?.videoTester)
+      ? data.user.id
+      : undefined,
+  );
+  return { ...(snapshot?.scope === scope ? snapshot : {}), refresh, tasks };
 }
 type Props = Base & {
   queue: ReturnType<typeof useQueue>;
@@ -676,7 +690,11 @@ export function Automation({ data, page, go, reload, queue }: Props) {
       ]);
       open(undefined);
       decide(undefined);
-      if (action === "save") resetDraft((n) => n + 1);
+      if (action === "save") {
+        storeDraft(keyFor(data.user.id, item?.id));
+        if (!item) switchRun(data.user.id);
+        resetDraft((n) => n + 1);
+      }
       say(res.message);
       window.scrollTo(0, 0);
     } catch (e) {
@@ -1039,7 +1057,16 @@ export function Automation({ data, page, go, reload, queue }: Props) {
               initial={edit}
               data={data}
               items={items}
-              cancel={edit ? () => open(undefined) : undefined}
+              cancel={
+                edit
+                  ? () => open(undefined)
+                  : openedRun(data.user.id)
+                    ? () => {
+                        switchRun(data.user.id);
+                        resetDraft((n) => n + 1);
+                      }
+                    : undefined
+              }
               save={(brief) =>
                 act("save", edit, {
                   brief: {
@@ -1054,6 +1081,13 @@ export function Automation({ data, page, go, reload, queue }: Props) {
           )
         ) : (
           <>
+            {page === "Content Planner" && (
+              <PreviewTasks
+                person={data.user.id}
+                tasks={queue.tasks}
+                open={() => go("Creative Studio")}
+              />
+            )}
             <div className="acToolbar">
               <input
                 placeholder="Find a candidate"
@@ -1149,9 +1183,10 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                     <thead>
                       <tr>
                         {[
-                          "Thumbnail",
+                          "Media",
                           "Title",
-                          "Post type",
+                          "Created",
+                          "Scheduled",
                           "Status",
                           "Actions",
                         ].map((h) => (
@@ -1188,10 +1223,21 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                             >
                               {i.title}
                             </button>
-                            <small>{i.channels.join(" · ")}</small>
+                            <small>
+                              {i.kind} · {i.channels.join(" · ")}
+                            </small>
                             {i.issue && <small role="alert">{i.issue}</small>}
                           </th>
-                          <td>{i.kind}</td>
+                          <td>
+                            <Stamp label="Created" value={i.created || i.day} />
+                          </td>
+                          <td>
+                            <Stamp
+                              label="Scheduled"
+                              value={i.date}
+                              planned={i.state !== "Approved"}
+                            />
+                          </td>
                           <td>
                             <span className="acBadge" data-state={i.state}>
                               {i.state}

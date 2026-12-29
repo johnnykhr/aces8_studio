@@ -15,7 +15,13 @@ export type Field = {
   oneOf?: Field[];
 };
 export type Schema = { properties: Record<string, Field>; required?: string[] };
-export type Model = { id: string; label: string; type: string; kind: string };
+export type Model = {
+  reference?: boolean;
+  id: string;
+  label: string;
+  type: string;
+  kind: string;
+};
 export type Writer = { id: string; label: string; params: string[] };
 export type Catalog = { models: Model[]; writers: Writer[]; warning?: string };
 export type Values = Record<string, any>;
@@ -113,4 +119,32 @@ export function validateSettings(schema: Schema, values: Values) {
       return "Check " + key;
   }
   return "";
+}
+
+export function referenceField(schema?: Schema) {
+  if (!schema) return;
+  for (const key of [
+    "reference_images",
+    "reference_image",
+    "reference_image_urls",
+    "reference_image_url",
+    "images",
+    "image",
+    "image_urls",
+    "image_url",
+    "input_images",
+    "input_image",
+    "first_frame",
+    "start_image",
+  ]) {
+    const f = schema.properties[key];
+    if (!f) continue;
+    const field = normalize(f);
+    if (
+      field.type === "string" ||
+      (field.type === "array" &&
+        (!field.items || field.items.type === "string"))
+    )
+      return { key, plural: field.type === "array", max: field.maxItems };
+  }
 }

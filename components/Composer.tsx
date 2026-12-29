@@ -1,3 +1,11 @@
+import {
+  previewStatus,
+  readDraft,
+  storeDraft,
+  keyFor,
+  trackPreview,
+} from "./PreviewTasks";
+import { referenceField } from "../lib/catalog";
 import { useDialog } from "./StudioDialogs";
 import { ModelSettings, useModels } from "./ModelSettings";
 import { usd } from "../lib/creative";
@@ -69,7 +77,11 @@ function Network({ name }: { name: Channel }) {
 }
 export function Composer(props: Props) {
   const { data, post, brief, cancel, busy } = props;
-  const start = post ?? brief!;
+  const storageKey = brief ? keyFor(data.user.id, (brief as Candidate).id) : "";
+  const [restore] = useState(() => readDraft(storageKey));
+  const start = post ?? { ...brief!, ...restore };
+  const [reference, setReference] = useState(restore.reference ?? "");
+  const referencePicker = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState(start.title),
     [caption, setCaption] = useState(start.caption),
     [selected, select] = useState<Channel[]>(
@@ -77,17 +89,17 @@ export function Composer(props: Props) {
     ),
     [file, attach] = useState(start.file),
     [kind, format] = useState<Brief["kind"]>(
-      brief?.kind ||
+      restore.kind ||
+        brief?.kind ||
         assetKind(data.files.find((f) => f.id === start.file)) ||
         "Image",
     ),
     [status, stage] = useState(post?.status ?? "Draft"),
     [date, plan] = useState(start.date),
     [prompt, describe] = useState(start.prompt ?? ""),
-    [note, annotate] = useState(start.note ?? ""),
     [library, browse] = useState(false),
     [query, search] = useState(""),
-    [added, add] = useState<Asset[]>([]),
+    [added, add] = useState<Asset[]>(restore.added ?? []),
     [progress, track] = useState<number | null>(null),
     [error, report] = useState(""),
     [drag, hover] = useState(false),
@@ -112,8 +124,19 @@ export function Composer(props: Props) {
   const limit = post ? 10000 : 4000;
   const showDialog = useDialog();
   const admin = data.user.role === "admin";
-  const config = useModels(kind, admin);
+  const config = useModels(kind, admin, restore);
   const { writer, model } = config;
+  const refField = referenceField(config.schema);
+  const refFile = files.find((f) => f.id === reference);
+  const compatible =
+    config.list?.models.filter((m) => m.kind === kind && m.reference) ?? [];
+  const suggested =
+    compatible.find((m) => m.id === "google/nano-banana/edit") ??
+    compatible.find(
+      (m) =>
+        m.type === (kind === "Image" ? "image-to-image" : "image-to-video"),
+    ) ??
+    compatible[0];
   const allowed =
     admin ||
     ((config.list?.videoTester || props.videoTester) && kind === "Video");
@@ -121,29 +144,76 @@ export function Composer(props: Props) {
     writer.id !== "none" ||
     Object.hasOwn(config.schema?.properties ?? {}, "prompt");
   const [quoting, quote] = useState(false);
-  const [outputs, setOutputs] = useState<Asset[]>([]);
+  const [outputs, setOutputs] = useState<Asset[]>(restore.outputs ?? []);
   const [pending, waitFor] = useState(false),
     [message, say] = useState("");
-  const [job, remember] = useState<{
-    id: string;
-    prompt: string;
-    title: string;
-    caption: string;
-  }>();
-  const [result, showResult] = useState<{
-    id: string;
-    prompt: string;
-    title: string;
-    caption: string;
-  }>();
+  const [job, remember] = useState<
+    | {
+        id: string;
+        prompt: string;
+        title: string;
+        caption: string;
+      }
+    | undefined
+  >(restore.job);
+  const [result, showResult] = useState<
+    | {
+        id: string;
+        prompt: string;
+        title: string;
+        caption: string;
+      }
+    | undefined
+  >(restore.result);
   const running = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
+    if (restore.job) void poll(restore.job);
     return () => {
       mounted.current = false;
     };
   }, []);
+  useEffect(() => {
+    if (!storageKey) return;
+    storeDraft(storageKey, {
+      kind,
+      title,
+      caption,
+      channels: selected,
+      date,
+      file,
+      prompt,
+      reference,
+      outputs,
+      added,
+      job,
+      result,
+      model: model?.id ?? restore.model,
+      writer: config.list ? writer.id : restore.writer,
+      settings: config.schema ? config.settings : restore.settings,
+      options: config.options,
+    });
+  }, [
+    storageKey,
+    kind,
+    title,
+    caption,
+    selected,
+    date,
+    file,
+    prompt,
+    reference,
+    outputs,
+    added,
+    job,
+    result,
+    model?.id,
+    writer.id,
+    config.schema,
+    config.settings,
+    config.options,
+  ]);
   const uploading = progress !== null || pending || quoting;
   async function poll(draft: NonNullable<typeof job>) {
     if (running.current) return;
@@ -156,12 +226,22 @@ export function Composer(props: Props) {
         if (!mounted.current) return;
         const {
           asset,
+          copy,
           status,
           extras = [],
-        } = await api("preview-status", { id: draft.id });
+        } = await previewStatus(draft.id);
+        if (copy) draft = copy;
         if (asset) {
+          trackPreview();
           setOutputs([asset, ...extras]);
-          add((old) => [asset, ...extras, ...old]);
+          add((old) => [
+            asset,
+            ...extras,
+            ...old.filter(
+              (f) =>
+                f.id !== asset.id && !extras.some((v: Asset) => v.id === f.id),
+            ),
+          ]);
           attach(asset.id);
           browse(false);
           showResult(draft);
@@ -180,7 +260,12 @@ export function Composer(props: Props) {
         }
       }
       say("Still processing. Check again without starting a new generation.");
-    } catch {
+    } catch (e) {
+      if ((e as Error).message === "Preview not found.") {
+        remember(undefined);
+        say("Preview was not submitted. Your draft is still here.");
+        return;
+      }
       say("Could not load the preview. Check again without a new charge.");
     } finally {
       running.current = false;
@@ -195,6 +280,13 @@ export function Composer(props: Props) {
       writer: writer.id,
       prompt: prompt.trim() || model.label,
       kind,
+      reference,
+      context: {
+        title,
+        caption,
+        date,
+        channels: selected.length ? selected : undefined,
+      },
       settings: config.settings,
       options: config.options,
     };
@@ -224,6 +316,7 @@ export function Composer(props: Props) {
       accept: async () => {
         if (running.current) return;
         running.current = true;
+        remember({ id: payload.id, title, caption, prompt });
         waitFor(true);
         report("");
         browse(false);
@@ -233,14 +326,18 @@ export function Composer(props: Props) {
             : "Submitting prompt…",
         );
         try {
+          window.setTimeout(trackPreview, 2200);
           const draft = await api("preview", {
             ...payload,
             cost: estimate.cost,
           });
+          trackPreview();
           remember(draft);
           running.current = false;
           await poll(draft);
         } catch (e) {
+          trackPreview();
+          remember(undefined);
           running.current = false;
           waitFor(false);
           say(
@@ -271,7 +368,7 @@ export function Composer(props: Props) {
     search("");
     if (!title.trim()) setTitle(f.name.replace(/\.[^.]+$/, "").slice(0, 180));
   }
-  async function upload(list: FileList) {
+  async function upload(list: FileList, asReference = false) {
     if (!list.length || uploading || job) return;
     const f = list[0],
       type = mediaKind(f.name);
@@ -280,13 +377,15 @@ export function Composer(props: Props) {
       return report(
         "Choose one JPG, PNG, WebP, MP4, MOV or WebM file up to 512 MB.",
       );
-    if (type !== kind)
+    if (asReference && (type !== "Image" || f.size > 20 * 1024 * 1024))
+      return report("Select one JPG, PNG or WebP reference up to 20 MB.");
+    if (!asReference && type !== kind)
       return report("Switch to " + type + " before uploading this file.");
     track(0);
     report("");
     browse(false);
     try {
-      const folder = "Studio uploads",
+      const folder = asReference ? "References" : "Studio uploads",
         name = f.name;
       const { id, pathname, clientToken } = await api("upload", {
         name,
@@ -308,6 +407,10 @@ export function Composer(props: Props) {
         ext: name.split(".").pop()!,
       };
       add((old) => [uploaded, ...old]);
+      if (asReference) {
+        setReference(id);
+        return;
+      }
       attach(id);
       setTitle((old) =>
         old.trim() ? old : name.replace(/\.[^.]+$/, "").slice(0, 180),
@@ -344,14 +447,13 @@ export function Composer(props: Props) {
           props.save({
             ...props.post,
             prompt,
-            note,
             ...common,
             ...custom,
             yt,
             status,
             id: props.post.id || Date.now(),
           });
-        else props.save({ ...props.brief, ...common, kind, note, prompt });
+        else props.save({ ...props.brief, ...common, kind, prompt });
       }}
     >
       <div className="cpGrid">
@@ -559,98 +661,6 @@ export function Composer(props: Props) {
               ))}
             </div>
           )}
-          {
-            <>
-              <label>
-                <span>
-                  <Sparkles /> Generation prompt{file ? " (optional)" : ""}
-                </span>
-                <textarea
-                  placeholder="Describe the scene, lighting and camera angle…"
-                  rows={4}
-                  required={!!brief && !file}
-                  minLength={brief && !file ? 3 : undefined}
-                  maxLength={2500}
-                  value={prompt}
-                  disabled={pending || !!job}
-                  onChange={(e) => describe(e.target.value)}
-                />
-              </label>
-              <div className="cpGenerate">
-                <ModelSettings
-                  key={kind}
-                  kind={kind}
-                  state={config}
-                  admin={admin}
-                  locked={uploading || !!job}
-                />
-                <small>
-                  {!allowed
-                    ? "An Owner or Admin can generate previews."
-                    : config.schema &&
-                        !Object.hasOwn(config.schema.properties, "prompt")
-                      ? "This model uses the reference inputs below Model settings. The prompt is for copy only."
-                      : writer.id !== "none"
-                        ? "The LLM refines your prompt and suggests a title and caption. Existing text stays in place."
-                        : "Generate media from your exact prompt. Add your own title and caption."}
-                </small>
-                <div className="cpLine">
-                  <small>Check price with WaveSpeed before generating</small>
-                  <button
-                    type="button"
-                    className="primary"
-                    disabled={
-                      !allowed ||
-                      (!job && !config.enabled) ||
-                      uploading ||
-                      !data.storage ||
-                      ((needsPrompt || !!prompt.trim()) &&
-                        prompt.trim().length < 3)
-                    }
-                    onClick={() => (job ? void poll(job) : generatePreview())}
-                  >
-                    <Sparkles />
-                    {quoting
-                      ? "Checking cost…"
-                      : pending
-                        ? "Generating…"
-                        : job
-                          ? "Check preview"
-                          : result
-                            ? "Generate again"
-                            : "Generate"}
-                  </button>
-                </div>
-                {message && <small role="status">{message}</small>}
-                {result && outputs.some((o) => o.id === file) && (
-                  <details open>
-                    <summary>Preview details</summary>
-                    <p>{result.prompt}</p>
-                    {result.caption && (
-                      <>
-                        <b>{result.title}</b>
-                        <p>{result.caption}</p>
-                        {(result.caption !== caption ||
-                          result.title !== title) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTitle(result.title);
-                              setCaption(result.caption);
-                            }}
-                          >
-                            Use suggested title and caption
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </details>
-                )}
-              </div>
-            </>
-          }
-        </section>
-        <section className="cpFields">
           <strong>Post to</strong>
           <div className="cpNetworks">
             {channels
@@ -775,23 +785,192 @@ export function Composer(props: Props) {
                 : "Confirm the final date and time during approval."}
             </small>
           </div>
+        </section>
+        <section className="cpGeneration">
           {
-            <label>
-              Rights and production notes
-              <input
-                maxLength={500}
-                value={note}
-                placeholder="Optional"
-                onChange={(e) => annotate(e.target.value)}
-              />
-            </label>
+            <>
+              <label>
+                <span>
+                  <Sparkles /> Generation prompt{file ? " (optional)" : ""}
+                </span>
+                <textarea
+                  placeholder="Describe the scene, lighting and camera angle…"
+                  rows={4}
+                  required={!!brief && !file}
+                  minLength={brief && !file ? 3 : undefined}
+                  maxLength={2500}
+                  value={prompt}
+                  disabled={pending || !!job}
+                  onChange={(e) => describe(e.target.value)}
+                />
+              </label>
+              <div className="cpReference">
+                <div className="cpLine">
+                  <strong>Reference image</strong>
+                  <button
+                    type="button"
+                    disabled={uploading || !!job || !data.storage}
+                    onClick={() => referencePicker.current?.click()}
+                  >
+                    Upload reference
+                  </button>
+                </div>
+                <input
+                  hidden
+                  ref={referencePicker}
+                  type="file"
+                  accept=".png,.jpg,.jpeg,.webp"
+                  onChange={(e) => {
+                    if (e.target.files) void upload(e.target.files, true);
+                    e.target.value = "";
+                  }}
+                />
+                <select
+                  aria-label="Reference from Media Library"
+                  value={reference}
+                  disabled={uploading || !!job}
+                  onChange={(e) => setReference(e.target.value)}
+                >
+                  <option value="">Choose from Media Library (optional)</option>
+                  {reference && !refFile && (
+                    <option value={reference}>Selected reference</option>
+                  )}
+                  {files
+                    .filter((f) => assetKind(f) === "Image")
+                    .map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name} · {locationLabel(f.folder)}
+                      </option>
+                    ))}
+                </select>
+                {reference ? (
+                  <>
+                    <div className="cpRefRow">
+                      <img
+                        src={"/api/media/" + encodeURIComponent(reference)}
+                        alt="Selected reference"
+                      />
+                      <span>{refFile?.name ?? "Reference"}</span>
+                      <button
+                        type="button"
+                        disabled={uploading || !!job}
+                        onClick={() => setReference("")}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                    {config.schema &&
+                      (!refField ? (
+                        <div role="alert">
+                          This model cannot use your reference.{" "}
+                          {suggested && (
+                            <button
+                              type="button"
+                              disabled={uploading || !!job}
+                              onClick={() => config.pickMedia(suggested.id)}
+                            >
+                              Use {suggested.id}
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <small>
+                          Sent to WaveSpeed for pricing and generation as{" "}
+                          {refField.key}.{" "}
+                          {refField.plural
+                            ? "Other image URLs follow it."
+                            : "This replaces the URL in that field."}{" "}
+                          Check logo lettering before approval.
+                        </small>
+                      ))}
+                  </>
+                ) : (
+                  <small>
+                    Use the original ACES8 logo or a visual guide. JPG, PNG or
+                    WebP up to 20 MB.
+                  </small>
+                )}
+              </div>
+              <div className="cpGenerate">
+                <ModelSettings
+                  key={kind}
+                  kind={kind}
+                  state={config}
+                  admin={admin}
+                  locked={uploading || !!job}
+                />
+                <small>
+                  {!allowed
+                    ? "An Owner or Admin can generate previews."
+                    : config.schema &&
+                        !Object.hasOwn(config.schema.properties, "prompt")
+                      ? "This model uses the reference inputs below Model settings. The prompt is for copy only."
+                      : writer.id !== "none"
+                        ? "The LLM refines your prompt and suggests a title and caption. Existing text stays in place."
+                        : "Generate media from your exact prompt. Add your own title and caption."}
+                </small>
+                <div className="cpLine">
+                  <small>Check price with WaveSpeed before generating</small>
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={
+                      !allowed ||
+                      (!job &&
+                        (!config.enabled || (!!reference && !refField))) ||
+                      uploading ||
+                      !data.storage ||
+                      ((needsPrompt || !!prompt.trim()) &&
+                        prompt.trim().length < 3)
+                    }
+                    onClick={() => (job ? void poll(job) : generatePreview())}
+                  >
+                    <Sparkles />
+                    {quoting
+                      ? "Checking cost…"
+                      : pending
+                        ? "Generating…"
+                        : job
+                          ? "Check preview"
+                          : result
+                            ? "Generate again"
+                            : "Generate"}
+                  </button>
+                </div>
+                {message && <small role="status">{message}</small>}
+                {result && outputs.some((o) => o.id === file) && (
+                  <details open>
+                    <summary>Preview details</summary>
+                    <p>{result.prompt}</p>
+                    {result.caption && (
+                      <>
+                        <b>{result.title}</b>
+                        <p>{result.caption}</p>
+                        {(result.caption !== caption ||
+                          result.title !== title) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTitle(result.title);
+                              setCaption(result.caption);
+                            }}
+                          >
+                            Use suggested title and caption
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </details>
+                )}
+              </div>
+            </>
           }
         </section>
       </div>
       <div className="cpFooter">
         {cancel && (
           <button type="button" onClick={cancel}>
-            Cancel
+            {brief && !(brief as Candidate).id ? "Back to my draft" : "Cancel"}
           </button>
         )}
         <button

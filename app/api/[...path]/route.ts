@@ -1,3 +1,4 @@
+import { withReference } from "../../../lib/reference";
 import { catalog, settingsFor, previewConfig } from "../../../lib/waveCatalog";
 import { playback } from "../../../lib/playback";
 import { NextRequest, NextResponse } from "next/server";
@@ -20,6 +21,7 @@ import { notify, managePush } from "../../../lib/push";
 import { brief as previewBrief, localDay } from "../../../lib/creative";
 import {
   startPreview,
+  previewList,
   checkPreview,
   generate,
   collect,
@@ -307,6 +309,11 @@ async function route(req: NextRequest) {
       });
     }
     if (!write || user.role === "viewer") return fail("Read-only access", 403);
+    if (path === "previews") {
+      if (user.role !== "admin" && !videoTester)
+        return fail("Admin required", 403);
+      return json({ runs: await previewList(user.id) });
+    }
     if (path === "models") return json({ ...(await catalog()), videoTester });
     if (path === "model-settings")
       return json(await settingsFor(z.string().parse(b.model)));
@@ -344,13 +351,33 @@ async function route(req: NextRequest) {
           "Video testing is limited to five-second Wan previews.",
           403,
         );
+      const reference = z.string().max(50).optional().parse(b.reference);
+      const settings = reference
+        ? await withReference(
+            user.id,
+            reference,
+            (await settingsFor(b.model)).schema,
+            b.settings ?? {},
+          )
+        : b.settings;
+      const context = z
+        .object({
+          title: z.string().max(180),
+          caption: z.string().max(10000),
+          date: z.string().max(16),
+          channels: previewBrief.shape.channels.optional(),
+        })
+        .partial()
+        .parse(b.context ?? {});
+      if (JSON.stringify([b.settings, b.options]).length > 100000)
+        throw new Notice("Settings too large.");
       if (path === "estimate") {
         const { cost, allowance } = await previewConfig(
           seed.kind,
           seed.prompt,
           b.model,
           b.writer,
-          b.settings,
+          settings,
           b.options,
         );
         return json({ cost, allowance });
@@ -362,9 +389,10 @@ async function route(req: NextRequest) {
           seed,
           b.writer,
           b.model,
-          b.settings,
+          settings,
           b.options,
           b.cost,
+          { ...context, settings: b.settings, reference },
         ),
       );
     }

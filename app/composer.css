@@ -489,3 +489,101 @@ body dialog#editor:has(.cp) {
     top: 14px;
   }
 }
+.cpReference {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid #d6e1ef;
+  border-radius: 14px;
+}
+.cpReference button,
+.cpTasks button {
+  background: #e8f0fb;
+  color: #183c70;
+}
+.cpRefRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cpRefRow span {
+  flex: 1;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.cpRefRow img {
+  width: 76px;
+  height: 65px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #213651;
+}
+.cpReference select {
+  text-overflow: ellipsis;
+}
+.cpTasks {
+  margin: 18px 0;
+}
+.cpTasks h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.cpTasks .grow {
+  min-width: 140px;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.cpTasks small {
+  display: block;
+  margin-top: 5px;
+  color: #546782;
+}
+.cpMedia > .cpNetworks {
+  margin-bottom: 2px;
+}
+.cpMedia > .cpDrop + small {
+  margin-bottom: 0;
+}
+
+.cpTasks.box {
+  padding: 10px 14px;
+  margin: 12px 0;
+}
+.cpTasks h2 {
+  font-size: 14px;
+}
+.cpTasks button {
+  font-size: 12px;
+  padding: 7px 10px;
+}
+.cpTasks .item {
+  padding: 7px 0;
+  gap: 10px;
+}
+.cpTasks .grow {
+  font-size: 12px;
+  min-width: 110px;
+  overflow: hidden;
+}
+.cpTasks .grow :is(b, small) {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.cpTasks .grow small {
+  font-size: 11px;
+  margin-top: 3px;
+}
+.cpTasks .acThumb {
+  margin: 0;
+}
+@media (max-width: 860px) {
+  .cpTasks .grow {
+    flex-basis: 70%;
+  }
+  .cpTasks .item {
+    gap: 7px;
+  }
+}

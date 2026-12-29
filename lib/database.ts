@@ -1,9 +1,12 @@
 import { Pool } from "pg";
 let pool: Pool;
 export const schema = [
+  "CREATE TABLE IF NOT EXISTS studio_references(person text,fileid text,url text NOT NULL,created timestamptz DEFAULT now(),PRIMARY KEY(person,fileid))",
+  "CREATE TABLE IF NOT EXISTS studio_previews(run text PRIMARY KEY,context jsonb NOT NULL,copy jsonb)",
   "CREATE TABLE IF NOT EXISTS creative_rules(id int primary key,version int default 0,settings jsonb)",
   "INSERT INTO creative_rules(id) VALUES(1) ON CONFLICT DO NOTHING",
   "CREATE TABLE IF NOT EXISTS creative_jobs(id text primary key,day text,slot int,brief jsonb,rev int default 0,state text,issue text default '',postid bigint,run text,unique(day,slot))",
+  "IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='creative_jobs'::regclass AND attname='created_at' AND NOT attisdropped) THEN ALTER TABLE creative_jobs ADD COLUMN IF NOT EXISTS created_at timestamptz; ALTER TABLE creative_jobs ALTER COLUMN created_at SET DEFAULT now(); END IF",
   "CREATE TABLE IF NOT EXISTS creative_runs(id text primary key,job text,day text,model text,cost int,status text,prediction text,started timestamptz default now())",
   "CREATE TABLE IF NOT EXISTS creative_test_runs(run text primary key, person text not null)",
   "CREATE TABLE IF NOT EXISTS studio_users(id text primary key,email text unique not null,name text not null,role text not null,pass text,invite text,deadline timestamptz,active boolean default true)",

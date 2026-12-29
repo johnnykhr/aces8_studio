@@ -1,3 +1,4 @@
+import type { Snapshot } from "./PreviewTasks";
 import { useEffect, useState } from "react";
 import { api } from "../lib/client";
 import {
@@ -24,14 +25,20 @@ function defaults(schema: Schema) {
       ]),
   );
 }
-export function useModels(kind: string, admin: boolean) {
+export function useModels(
+  kind: string,
+  admin: boolean,
+  restore: Snapshot = {},
+) {
   const [list, load] = useState<Catalog & { videoTester?: boolean }>(),
     [fail, error] = useState(""),
     [tick, retry] = useState(0),
-    [writerId, pickWriter] = useState<string>(admin ? writers[0].id : "none"),
-    [mediaId, pickMedia] = useState(""),
+    [writerId, pickWriter] = useState<string>(
+      admin ? (restore.writer ?? writers[0].id) : "none",
+    ),
+    [mediaId, pickMedia] = useState(restore.model ?? ""),
     [settings, change] = useState<Values>({}),
-    [options, tune] = useState<Values>({}),
+    [options, tune] = useState<Values>(restore.options ?? {}),
     [details, show] = useState<{
       id: string;
       schema: Schema;
@@ -87,7 +94,11 @@ export function useModels(kind: string, admin: boolean) {
             (!size.enum || size.enum.includes(portrait[model.id]))
           )
             initial.size = portrait[model.id];
-          change(initial);
+          change(
+            restore.model === model.id && restore.settings
+              ? restore.settings
+              : initial,
+          );
         }
       })
       .catch(() => {

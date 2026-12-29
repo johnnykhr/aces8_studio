@@ -1,3 +1,4 @@
+import { referenceField } from "./catalog";
 import { Notice } from "./desk";
 import {
   type Model,
@@ -108,7 +109,8 @@ export async function catalog() {
     llms().catch(() => null),
   ]);
   return {
-    models: models.map(({ id, label, kind, type }) => ({
+    models: models.map(({ id, label, kind, type, schema }) => ({
+      reference: !!referenceField(schema),
       id,
       label,
       kind,

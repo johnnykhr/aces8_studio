@@ -431,6 +431,7 @@ export async function startPreview(
   settings: Record<string, unknown>,
   options: Record<string, unknown>,
   confirmed: number,
+  context: Record<string, unknown> = {},
 ) {
   const issue = setupIssue(
     !!process.env.WAVESPEED_API_KEY,
@@ -466,6 +467,17 @@ export async function startPreview(
     );
     if (!saved.rows.length)
       throw new Notice("Preview already submitted. Check Generation Costs.");
+    await db("INSERT INTO studio_previews(run,context) VALUES($1,$2)", [
+      id,
+      JSON.stringify({
+        ...context,
+        kind: seed.kind,
+        model: modelId,
+        writer: writerId,
+        options,
+        prompt: seed.prompt,
+      }),
+    ]);
   });
   try {
     const draft =
@@ -473,13 +485,10 @@ export async function startPreview(
         ? seed
         : await writeCopy(seed, writerId, options, input.duration);
     if ("prompt" in input) input.prompt = draft.prompt;
-    const result = await wave(path, input);
-    if (typeof result.id !== "string" || !result.id) throw Error();
-    await q(
-      "UPDATE creative_runs SET prediction=$1,status='Pending' WHERE id=$2",
-      [result.id, id],
-    );
-    return {
+    if (context.reference && "prompt" in input)
+      input.prompt +=
+        " If the reference contains a logo, preserve it exactly, including lettering, shapes, spacing and colors. Do not redesign or respell the logo.";
+    const copy = {
       id,
       prompt: draft.prompt,
       title:
@@ -488,6 +497,17 @@ export async function startPreview(
           : draft.title,
       caption: draft.caption,
     };
+    await q("UPDATE studio_previews SET copy=$1 WHERE run=$2", [
+      JSON.stringify(copy),
+      id,
+    ]);
+    const result = await wave(path, input);
+    if (typeof result.id !== "string" || !result.id) throw Error();
+    await q(
+      "UPDATE creative_runs SET prediction=$1,status='Pending' WHERE id=$2",
+      [result.id, id],
+    );
+    return copy;
   } catch (e) {
     const message =
       e instanceof Notice
@@ -501,7 +521,7 @@ export async function checkPreview(person: string, id: string) {
   const get = async () =>
     (
       await q(
-        "SELECT r.status,f.id,f.name,f.folder,f.bytes,split_part(f.path,'.',-1) AS ext FROM creative_runs r LEFT JOIN studio_files f ON f.id=r.id AND f.ready WHERE r.id=$1 AND r.job=$2",
+        "SELECT r.status,p.copy,f.id,f.name,f.folder,f.bytes,split_part(f.path,'.',-1) AS ext FROM creative_runs r LEFT JOIN studio_previews p ON p.run=r.id LEFT JOIN studio_files f ON f.id=r.id AND f.ready WHERE r.id=$1 AND r.job=$2",
         [id, "preview:" + person],
       )
     ).rows[0];
@@ -511,7 +531,7 @@ export async function checkPreview(person: string, id: string) {
     await collect(undefined, undefined, id);
     row = await get();
   }
-  const { status, ...asset } = row;
+  const { status, copy, ...asset } = row;
   const extras = asset.id
     ? (
         await q(
@@ -520,5 +540,14 @@ export async function checkPreview(person: string, id: string) {
         )
       ).rows
     : [];
-  return { status, asset: asset.id ? asset : null, extras };
+  return { status, copy, asset: asset.id ? asset : null, extras };
+}
+
+export async function previewList(person: string) {
+  return (
+    await q(
+      `SELECT r.id,r.started,r.status,r.model,p.context,p.copy FROM creative_runs r LEFT JOIN studio_previews p ON p.run=r.id WHERE r.job=$1 ORDER BY (r.status IN ('Submitting','Pending')) DESC,r.started DESC LIMIT 30`,
+      ["preview:" + person],
+    )
+  ).rows;
 }
