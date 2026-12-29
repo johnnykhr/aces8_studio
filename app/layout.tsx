@@ -4,6 +4,7 @@ import "./team.css";
 import "./automation.css";
 import "./gallery.css";
 import "./dialogs.css";
+import "./composer.css";
 import { StudioDialogs } from "../components/StudioDialogs";
 export const viewport = { themeColor: "#101d38" };
 

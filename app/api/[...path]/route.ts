@@ -16,7 +16,7 @@ import {
 import { records, title } from "../../../lib/model";
 import { desk, editDesk, Notice, validateBoard } from "../../../lib/desk";
 import { notify, managePush } from "../../../lib/push";
-import { generate, collect, daily } from "../../../lib/wave";
+import { generate, collect, daily, waveBalance } from "../../../lib/wave";
 export const maxDuration = 180;
 export const dynamic = "force-dynamic";
 const json = (data: unknown, status = 200) =>
@@ -140,6 +140,15 @@ async function route(req: NextRequest) {
     }
     const user = await session(q, token);
     if (!user) return fail("Sign in to continue.", 401);
+    if (!write && path === "balance") {
+      if (!["admin", "manager"].includes(user.role))
+        return fail("Manager or admin required", 403);
+      try {
+        return json(await waveBalance());
+      } catch {
+        return fail("Balance unavailable", 502);
+      }
+    }
     const event = (msg: string) =>
       q("INSERT INTO studio_events(person,message) VALUES($1,$2)", [
         user.name,

@@ -1,6 +1,7 @@
-import { locationLabel } from "../lib/folders";
+import { Composer, assetKind } from "./Composer";
+
 import { useDialog } from "./StudioDialogs";
-import { Data, Post, channels, stages, metrics } from "../lib/model";
+import { Data, Post, metrics } from "../lib/model";
 import { useState } from "react";
 export const art = (p: Post) =>
   p.art !== "" ? "/" + p.art + ".webp" : "/aces8-studio-favicon.webp";
@@ -28,6 +29,7 @@ export function Editor({
 }) {
   const showDialog = useDialog();
   const [preview, set] = useState(!!p.id);
+  const media = assetKind(data.files.find((f) => f.id === p.file));
   const edit = data.user.role !== "viewer";
   return (
     <>
@@ -42,7 +44,20 @@ export function Editor({
           <p>
             {p.status} · {fmt(p.date)} · MYT
           </p>
-          <img className="preview" src={art(p)} alt="Post cover" />
+          {media === "Video" ? (
+            <video
+              className="preview"
+              controls
+              playsInline
+              src={"/api/media/" + p.file}
+            />
+          ) : (
+            <img
+              className="preview"
+              src={media === "Image" ? "/api/media/" + p.file : art(p)}
+              alt="Post cover"
+            />
+          )}
           {p.channels.map((c) => {
             const text =
               (c === "YouTube" ? (p.yt || p.title) + "\n" : "") +
@@ -173,134 +188,7 @@ export function Editor({
           )}
         </>
       ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const f = new FormData(e.currentTarget);
-            if (!f.getAll("channels").length)
-              return showDialog({
-                kind: "notice",
-                title: "Choose a channel",
-                message: "Select at least one channel before saving your post.",
-                action: "Back to post",
-              });
-            save({
-              ...p,
-              ...Object.fromEntries(f),
-              channels: f.getAll("channels") as Post["channels"],
-              id: p.id || Date.now(),
-            });
-          }}
-        >
-          <label>
-            Title
-            <input
-              name="title"
-              defaultValue={p.title}
-              required
-              maxLength={180}
-            />
-          </label>
-          <div className="row">
-            {channels.map((c) => (
-              <label key={c}>
-                <input
-                  type="checkbox"
-                  name="channels"
-                  defaultChecked={p.channels.includes(c)}
-                  value={c}
-                />{" "}
-                {c}
-              </label>
-            ))}
-          </div>
-          <div className="pair">
-            <label>
-              Planned time · MYT
-              <input type="datetime-local" name="date" defaultValue={p.date} />
-            </label>
-            <label>
-              Status
-              <select name="status" defaultValue={p.status}>
-                {stages.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <p>Confirm scheduling in Meta or YouTube before marking Scheduled.</p>
-          <label>
-            Caption and hashtags
-            <textarea name="caption" defaultValue={p.caption} />
-          </label>
-          <details>
-            <summary>Customize by channel</summary>
-            {channels.map((c) => (
-              <label key={c}>
-                {c}
-                <textarea name={c} defaultValue={p[c]} />
-              </label>
-            ))}
-            <label>
-              YouTube title
-              <input name="yt" defaultValue={p.yt} />
-            </label>
-          </details>
-          <label>
-            Shared media
-            <select name="file" defaultValue={p.file}>
-              <option value="">No attachment</option>
-              {data.files.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name} · {locationLabel(f.folder)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="pair">
-            <label>
-              Campaign
-              <input name="campaign" defaultValue={p.campaign} />
-            </label>
-            <label>
-              Cover
-              <select name="art" defaultValue={p.art}>
-                {[
-                  "Brand logo",
-                  "Car meet",
-                  "Private jet",
-                  "Nightclub",
-                  "Beach club",
-                ].map((s, i) => (
-                  <option key={s} value={i ? String(i - 1) : ""}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <label>
-            Google Drive link
-            <input
-              name="drive"
-              type="url"
-              pattern="https://.*"
-              defaultValue={p.drive}
-            />
-          </label>
-          <label>
-            Published link
-            <input
-              name="url"
-              type="url"
-              pattern="https://.*"
-              defaultValue={p.url}
-            />
-          </label>
-          <button className="primary" disabled={busy}>
-            Save post
-          </button>
-        </form>
+        <Composer data={data} post={p} cancel={close} busy={busy} save={save} />
       )}
     </>
   );

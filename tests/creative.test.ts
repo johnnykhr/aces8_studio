@@ -170,7 +170,25 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
   );
   assert.equal((await action({ action: "rules" }, "manager")).status, 403);
   await pg.query("UPDATE studio_users SET email='manager' WHERE id='manager'");
+  assert.equal((await call("balance", undefined, "viewer")).status, 403);
   const original = global.fetch;
+  try {
+    for (const balance of [0, 12.345]) {
+      global.fetch = async (url, opts) => {
+        assert.equal(String(url), "https://api.wavespeed.ai/api/v3/balance");
+        assert.equal(opts?.method, "GET");
+        return Response.json({ data: { balance, privateInfo: "secret" } });
+      };
+      assert.deepEqual(await call("balance", undefined, "manager"), {
+        status: 200,
+        balance,
+      });
+    }
+    global.fetch = async () => Response.json({ data: {} });
+    assert.equal((await call("balance")).status, 502);
+  } finally {
+    global.fetch = original;
+  }
   try {
     global.fetch = async (url, init) => {
       if (init?.method === "POST") {

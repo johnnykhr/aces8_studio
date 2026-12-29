@@ -32,6 +32,13 @@ async function wave(path: string, body?: object) {
     throw new Notice("No prediction returned. Check WaveSpeed history.");
   return data;
 }
+export async function waveBalance() {
+  if (!process.env.WAVESPEED_API_KEY) return { balance: null };
+  const { balance } = await wave("balance");
+  if (typeof balance !== "number" || !Number.isFinite(balance))
+    throw new Notice("WaveSpeed balance unavailable.");
+  return { balance };
+}
 export async function writeCopy(seed: Brief) {
   const response = await fetch("https://llm.wavespeed.ai/v1/chat/completions", {
     method: "POST",

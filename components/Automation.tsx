@@ -1,4 +1,4 @@
-import { locationLabel } from "../lib/folders";
+import { Composer } from "./Composer";
 import { useDialog } from "./StudioDialogs";
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
@@ -24,7 +24,6 @@ import {
   modelFor,
   setupIssue,
   usd,
-  mediaKind,
   cap,
   type Candidate,
   type Desk,
@@ -168,164 +167,27 @@ function Editor({
   items: Candidate[];
   cancel?: () => void;
 }) {
-  const [v, set] = useState<Brief>(
-    initial || {
-      kind: "Image",
-      title: "",
-      caption: "",
-      channels: ["Instagram", "Facebook"],
-      prompt: "",
-      file: "",
-      date: localDay(3) + "T18:00",
-      note: "",
-    },
-  );
-  const change = (patch: Partial<Brief>) => set({ ...v, ...patch });
-  const uses = items.filter((i) => i.file === v.file && i.id !== initial?.id);
+  const value: Brief = initial ?? {
+    kind: "Image",
+    title: "",
+    caption: "",
+    channels: ["Instagram", "Facebook"],
+    prompt: "",
+    file: "",
+    date: localDay(3) + "T18:00",
+    note: "",
+  };
   return (
-    <form
-      className="box acForm"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save(v);
-      }}
-    >
-      <h2>{initial ? "Edit candidate" : "New candidate"}</h2>
-      <div className="acPair">
-        <label>
-          Format
-          <select
-            value={v.kind}
-            onChange={(e) =>
-              change({
-                kind: e.target.value as Brief["kind"],
-                file: "",
-                channels:
-                  e.target.value === "Image"
-                    ? ["Instagram", "Facebook"]
-                    : [...channels],
-              })
-            }
-          >
-            <option>Image</option>
-            <option>Video</option>
-          </select>
-        </label>
-        <label>
-          Calendar time · MYT
-          <input
-            type="datetime-local"
-            required
-            value={v.date}
-            onChange={(e) => change({ date: e.target.value })}
-          />
-        </label>
-      </div>
-      <label>
-        Title
-        <input
-          required
-          maxLength={180}
-          value={v.title}
-          onChange={(e) => change({ title: e.target.value })}
-        />
-      </label>
-      <label>
-        Reuse a private file
-        <select
-          value={v.file}
-          onChange={(e) => change({ file: e.target.value })}
-        >
-          <option value="">No file · save a generation brief</option>
-          {data.files
-            .filter((f) => mediaKind(f.name) === v.kind)
-            .map((f) => (
-              <option value={f.id} key={f.id}>
-                {f.name} · {locationLabel(f.folder)} ·{" "}
-                {
-                  items.filter((i) => i.file === f.id && i.id !== initial?.id)
-                    .length
-                }{" "}
-                prior uses
-              </option>
-            ))}
-        </select>
-      </label>
-      {v.file && (
-        <>
-          <Preview file={v.file} kind={v.kind} />
-          <p>
-            {uses.length
-              ? "Also used in " +
-                uses
-                  .map((i) => i.title)
-                  .slice(0, 4)
-                  .join(", ")
-              : "First use in this queue."}{" "}
-            The original file will be attached unchanged.
-          </p>
-        </>
-      )}
-      <label>
-        Generation prompt
-        <textarea
-          rows={4}
-          required={!v.file}
-          minLength={3}
-          maxLength={2500}
-          value={v.prompt}
-          onChange={(e) => change({ prompt: e.target.value })}
-        />
-      </label>
-      <label>
-        Caption
-        <textarea
-          rows={3}
-          required={!!v.file}
-          maxLength={4000}
-          value={v.caption}
-          onChange={(e) => change({ caption: e.target.value })}
-        />
-      </label>
-      <div className="acActions">
-        {channels
-          .filter((c) => v.kind === "Video" || c !== "YouTube")
-          .map((c) => (
-            <label key={c}>
-              <input
-                type="checkbox"
-                checked={v.channels.includes(c)}
-                onChange={(e) =>
-                  change({
-                    channels: e.target.checked
-                      ? [...v.channels, c]
-                      : v.channels.filter((s) => s !== c),
-                  })
-                }
-              />{" "}
-              {c}
-            </label>
-          ))}
-      </div>
-      <label>
-        Rights and production notes
-        <input
-          maxLength={500}
-          value={v.note}
-          onChange={(e) => change({ note: e.target.value })}
-        />
-      </label>
-      <div className="acActions">
-        <button className="primary" disabled={!v.channels.length}>
-          {v.file ? "Send to approval" : "Save brief"}
-        </button>
-        {cancel && (
-          <button type="button" onClick={cancel}>
-            Cancel
-          </button>
-        )}
-      </div>
-    </form>
+    <section className="box cpStudio">
+      <h2>{initial ? "Edit candidate" : "Create content"}</h2>
+      <Composer
+        data={data}
+        brief={value}
+        items={items}
+        cancel={cancel}
+        save={save}
+      />
+    </section>
   );
 }
 function Setup({
@@ -764,6 +626,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
     [limit, more] = useState(24),
     [period, choose] = useState(month()),
     [search, find] = useState("");
+  const [draftId, resetDraft] = useState(0);
   const owner = data.user.role === "admin",
     can = data.user.role !== "viewer";
   const notice = (
@@ -810,6 +673,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
       ]);
       open(undefined);
       decide(undefined);
+      if (action === "save") resetDraft((n) => n + 1);
       say(res.message);
       window.scrollTo(0, 0);
     } catch (e) {
@@ -1167,7 +1031,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
         ) : edit || page === "Creative Studio" ? (
           can ? (
             <Editor
-              key={edit?.id || message}
+              key={edit?.id || draftId}
               initial={edit}
               data={data}
               items={items}

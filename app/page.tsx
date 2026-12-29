@@ -1,4 +1,5 @@
 "use client";
+import { Balance } from "../components/Balance";
 import { Notifications } from "../components/Notifications";
 import { useDialog } from "../components/StudioDialogs";
 import { useEffect, useState, useRef } from "react";
@@ -542,6 +543,9 @@ export default function Studio() {
               </div>
             )}
             {!current && error}
+            {can && ["Overview", "Command Centre"].includes(page) && (
+              <Balance key={page} />
+            )}
             {page === "Overview" && <Monthly data={d} go={go} />}
             {sections.includes(page) ? (
               <Automation

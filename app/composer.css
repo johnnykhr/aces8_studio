@@ -1,0 +1,394 @@
+body dialog#editor:has(.cp) {
+  width: min(1000px, 96vw);
+  background: white;
+  padding: 0 24px;
+}
+#editor:has(.cp) > .between {
+  padding: 16px 0;
+  border-bottom: 1px solid #e2e8f0;
+}
+#editor:has(.cp) h2,
+.cpStudio h2 {
+  margin: 0;
+  font-size: 21px;
+}
+.cpStudio {
+  margin-top: 18px;
+  padding: 24px;
+}
+.cp {
+  container-type: inline-size;
+  color: #122641;
+}
+.cpGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
+  gap: 26px;
+  padding: 20px 0;
+}
+.cpGrid section {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.cp svg,
+.waveBalance svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+.cp label {
+  margin: 0;
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.cp label > span,
+.cp strong,
+.cpLine,
+.cpTools,
+.cpNetworks,
+.cpSwitch,
+.cpTabs,
+.cpFooter,
+.waveBalance {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cpLine {
+  justify-content: space-between;
+  min-height: 32px;
+}
+.cp small,
+.waveBalance small {
+  font-size: 12px;
+  color: #536780;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.cp input,
+.cp select,
+.cp textarea {
+  border: 1px solid #d8e0eb;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+  margin: 0;
+  max-width: 100%;
+}
+.cp input:focus,
+.cp textarea:focus,
+.cp select:focus {
+  outline: 2px solid #4378b9;
+  outline-offset: 1px;
+}
+.cp button {
+  font-size: 13px;
+  gap: 6px;
+  padding: 9px 12px;
+}
+.cpSwitch {
+  padding: 3px;
+  background: #e7edf6;
+  border-radius: 10px;
+  gap: 0;
+}
+.cpSwitch button {
+  padding: 6px 10px;
+}
+.cpSwitch [aria-pressed="true"] {
+  background: white;
+  box-shadow: 0 1px 4px #19396526;
+}
+.cpDrop {
+  border: 1.5px dashed #afc1db;
+  background: linear-gradient(160deg, #f6faff, #ebf2fc);
+  border-radius: 16px;
+  min-height: 290px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+  position: relative;
+  padding: 20px;
+}
+.cpDrop strong {
+  font-size: 17px;
+}
+.cpDrop .primary {
+  margin: 8px 0 2px;
+  padding: 12px 22px;
+}
+.cpUpload {
+  border-radius: 22px;
+  background: white;
+  box-shadow: 0 6px 16px #19396512;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 6px;
+  color: #245696;
+}
+.cpUpload svg {
+  width: 32px;
+  height: 32px;
+}
+.cpDrop.hasMedia {
+  border: 0;
+  background: #0e192a;
+  color: white;
+  padding: 0;
+  overflow: hidden;
+}
+.cpDrop.dragging {
+  outline: 3px solid #3666ad;
+}
+.cpDrop.hasMedia button {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  background: #0c1a30bb;
+  color: white;
+  border-radius: 50%;
+  padding: 9px;
+}
+.cpDrop img,
+.cpDrop video {
+  width: 100%;
+  height: clamp(290px, 42vh, 460px);
+  object-fit: contain;
+}
+.cpName {
+  overflow-wrap: anywhere;
+}
+.cpTools button,
+.cpNetworks button {
+  border: 1px solid #d7dfeb;
+  background: white;
+  border-radius: 11px;
+}
+.cpTools button {
+  flex: 1;
+  min-height: 42px;
+}
+.cpTools button:hover,
+.cpNetworks button:hover {
+  background: #f1f6fc;
+}
+.cpNetworks {
+  gap: 6px;
+}
+.cpNetworks button {
+  font-size: 12px;
+  padding: 8px;
+  flex: 1;
+  min-height: 40px;
+}
+.cpNetworks [aria-pressed="true"] {
+  border-color: #789ccc;
+  background: #eef5ff;
+  color: #163665;
+}
+.cpNetworks svg:not(.cpLogo svg) {
+  width: 14px;
+}
+.cpLogo {
+  background: #1877f2;
+  color: white;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  font: bold 19px Arial;
+  overflow: hidden;
+}
+.cpLogo.YouTube {
+  background: #ed1323;
+  font-size: 10px;
+  border-radius: 6px;
+  height: 15px;
+}
+.cpLogo.Instagram {
+  background: linear-gradient(35deg, #ffad26, #eb286f, #7938ce);
+  border-radius: 6px;
+}
+.cpCopy,
+.cpPlan,
+.cpPicker {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.cpTabs {
+  border-bottom: 1px solid #d9e1ed;
+  gap: 2px;
+}
+.cpTabs button {
+  font-size: 12px;
+  border-radius: 0;
+  color: #57708c;
+  border-bottom: 2px solid transparent;
+  padding: 9px 7px;
+}
+.cpTabs [aria-pressed="true"] {
+  border-color: #173d70;
+  color: #173d70;
+}
+.cpPlan {
+  background: #f2f6fc;
+  padding: 14px;
+  border-radius: 13px;
+}
+.cpPlan > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.cpPlan label {
+  flex: 1 1 110px;
+  font-size: 12px;
+}
+.cpPlan label:first-child {
+  flex: 2 1 205px;
+}
+.cpPlan input,
+.cpPlan select {
+  height: 42px;
+  padding: 8px;
+  font-size: 13px;
+}
+.cp summary {
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cp details label {
+  margin-top: 10px;
+}
+.cpPicker > div {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 224px;
+  overflow: auto;
+}
+.cpPicker button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  background: #ecf2f9;
+  padding: 5px;
+}
+.cpPicker button:hover {
+  outline: 2px solid #4675ad;
+  outline-offset: -2px;
+}
+.cpPicker img,
+.cpPicker svg {
+  width: 100%;
+  height: 70px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.cpPicker svg {
+  padding: 20px;
+}
+.cpPicker span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.cpFooter {
+  justify-content: flex-end;
+  border-top: 1px solid #dde5ee;
+  padding: 14px 0;
+  background: white;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+}
+.cpFooter button {
+  padding: 12px 21px;
+}
+.cpStudio .cpFooter {
+  background: transparent;
+  position: static;
+  padding-bottom: 0;
+}
+.cp button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.waveBalance {
+  width: fit-content;
+  margin-top: 16px;
+  border: 1px solid #ffffffb3;
+  border-radius: 14px;
+  padding: 7px 9px 7px 15px;
+  background: #ffffffbf;
+  color: #234469;
+  font-size: 13px;
+}
+.waveBalance strong {
+  font-size: 16px;
+  color: #0b5c55;
+}
+.waveBalance button {
+  padding: 7px;
+}
+@container (max-width:760px) {
+  .cpGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .cpDrop {
+    min-height: 222px;
+  }
+  .cpDrop img,
+  .cpDrop video {
+    height: 280px;
+  }
+  .cpTabs button {
+    padding: 8px 4px;
+    font-size: 11px;
+  }
+  .cpNetworks button {
+    padding: 8px 6px;
+  }
+  .cp input,
+  .cp textarea,
+  .cp select {
+    font-size: 16px;
+  }
+}
+@media (max-width: 600px) {
+  body dialog#editor:has(.cp) {
+    padding: 0 14px;
+    width: 100%;
+    max-width: 100%;
+    max-height: 96dvh;
+  }
+  .cpStudio {
+    padding: 14px;
+  }
+  .cpFooter {
+    padding-bottom: max(14px, env(safe-area-inset-bottom));
+  }
+  .waveBalance small {
+    order: 4;
+    width: 100%;
+  }
+  .waveBalance button {
+    margin-left: auto;
+  }
+}
