@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { get, head } from "@vercel/blob";
 import { generateClientTokenFromReadWriteToken } from "@vercel/blob/client";
 import { z } from "zod";
-import { query as q } from "../../../lib/database";
+import { query as q, transaction } from "../../../lib/database";
 import {
   derive,
   hash,
@@ -312,6 +312,61 @@ async function route(req: NextRequest) {
       const { message, enteredReview } = await editDesk(user, b);
       if (enteredReview) await notify("inbox", 1);
       return json({ message });
+    }
+    if (path === "member-role" || path === "delete-member") {
+      if (user.role !== "admin") return fail("Administrator required", 403);
+      const id = z.string().min(1).parse(b.id);
+      if (id === "owner" || id === user.id)
+        return fail("This account is protected", 403);
+      const roles = z.enum(["admin", "manager", "viewer"]);
+      const previous = roles.parse(b.previous);
+      const next = path === "member-role" ? roles.parse(b.role) : null;
+      return await transaction(async (db) => {
+        const members = (
+          await db(
+            "SELECT id,email,role,active FROM studio_users WHERE id IN ($1,$2) ORDER BY id FOR UPDATE",
+            [user.id, id],
+          )
+        ).rows;
+        const actor = members.find((m) => m.id === user.id);
+        if (!actor?.active || actor.role !== "admin")
+          return fail("Administrator required", 403);
+        const member = members.find((m) => m.id === id);
+        if (!member || member.role !== previous || (next && !member.active))
+          return fail("Membership changed. Refresh and try again.", 409);
+        if (!next || next === "viewer")
+          await db("DELETE FROM studio_push WHERE person=$1", [id]);
+        if (next) {
+          await db("UPDATE studio_users SET role=$1 WHERE id=$2", [next, id]);
+        } else {
+          await db("DELETE FROM studio_sessions WHERE person=$1", [id]);
+          await db("DELETE FROM creative_test_runs WHERE person=$1", [id]);
+          await db("UPDATE studio_files SET person='owner' WHERE person=$1", [
+            id,
+          ]);
+          const board = (
+            await db(
+              "SELECT content,version FROM studio_board WHERE id=1 FOR UPDATE",
+            )
+          ).rows[0];
+          let changed = false;
+          for (const task of board.content.tasks) {
+            if (task.owner === id) {
+              delete task.owner;
+              changed = true;
+            }
+          }
+          if (changed) await update(db, board.version, board.content);
+          await db("DELETE FROM studio_users WHERE id=$1", [id]);
+        }
+        await db("INSERT INTO studio_events(person,message) VALUES($1,$2)", [
+          user.name,
+          next
+            ? `Changed ${member.email} from ${previous} to ${next}`
+            : `Deleted team member ${member.email}`,
+        ]);
+        return json({ ok: true });
+      });
     }
     if (path === "invite" || path === "disable") {
       if (user.role !== "admin") return fail("Administrator required", 403);

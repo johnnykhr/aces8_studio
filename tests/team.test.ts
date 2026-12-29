@@ -11,6 +11,10 @@ test("owner setup, invitations, permissions, conflicting edits and revocation", 
   process.env.DATABASE_URL = "postgres://localhost/test";
   process.env.STUDIO_SETUP_KEY = secret();
   Pool.prototype.query = ((s: string, args: any[]) => pg.query(s, args)) as any;
+  Pool.prototype.connect = (async () => ({
+    query: (s: string, args: any[]) => pg.query(s, args),
+    release: () => {},
+  })) as any;
   const call = async (path: string, body?: object, cookie = "") => {
     const req = new NextRequest(origin + "/api/" + path, {
       method: body ? "POST" : "GET",
@@ -80,13 +84,83 @@ test("owner setup, invitations, permissions, conflicting edits and revocation", 
       (await call("disable", { email }, session.cookie)).status,
       403,
     );
+  const team = (await call("workspace", undefined, session.cookie)).body.team;
+  const adminId = team.find((m: any) => m.email === admin.email).id;
+  const member = { name: "Test", email: "test@example.test", role: "manager" };
+  const invitation = await call("invite", member, session.cookie);
+  const login = await call("activate", {
+    email: member.email,
+    password: secret(),
+    code: invitation.body.code,
+  });
+  const id = (await call("workspace", undefined, login.cookie)).body.user.id;
+  const changeRole = (previous: string, role: string) =>
+    call("member-role", { id, previous, role }, session.cookie);
+  for (const path of ["member-role", "delete-member"]) {
+    for (const target of [adminId, "owner"])
+      assert.equal(
+        (
+          await call(
+            path,
+            { id: target, previous: "admin", role: "viewer" },
+            session.cookie,
+          )
+        ).status,
+        403,
+      );
+    assert.equal(
+      (
+        await call(
+          path,
+          { id: adminId, previous: "admin", role: "viewer" },
+          login.cookie,
+        )
+      ).status,
+      403,
+    );
+  }
+  assert.equal((await changeRole("manager", "owner")).status, 400);
+  assert.equal((await changeRole("manager", "admin")).status, 200);
+  assert.equal((await changeRole("manager", "viewer")).status, 409);
+  assert.equal(
+    (await call("workspace", undefined, login.cookie)).body.user.role,
+    "admin",
+  );
+  await pg.query("INSERT INTO studio_push VALUES('test',$1,'{}','test')", [id]);
+  assert.equal((await changeRole("admin", "viewer")).status, 200);
+  assert.equal((await pg.query("SELECT * FROM studio_push")).rows.length, 0);
+  assert.equal((await call("invite", admin, login.cookie)).status, 403);
+  assert.equal((await changeRole("viewer", "manager")).status, 200);
+  await pg.query(
+    "INSERT INTO studio_files(id,person,ready) VALUES('file',$1,true)",
+    [id],
+  );
+  await pg.query("UPDATE studio_board SET content=$1", [
+    JSON.stringify({ posts: [], tasks: [{ title: "Keep", owner: id }] }),
+  ]);
+  assert.equal(
+    (await call("delete-member", { id, previous: "manager" }, session.cookie))
+      .status,
+    200,
+  );
+  assert.equal((await call("workspace", undefined, login.cookie)).status, 401);
+  assert.deepEqual((await pg.query("SELECT person FROM studio_files")).rows, [
+    { person: "owner" },
+  ]);
+  const remaining = (await call("workspace", undefined, owner.cookie)).body;
+  assert.deepEqual(remaining.tasks, [{ title: "Keep" }]);
+  assert.equal(
+    remaining.team.some((m: any) => m.id === id),
+    false,
+  );
+  assert.equal((await call("invite", member, session.cookie)).status, 200);
   assert.equal((await call("disable", admin, owner.cookie)).status, 200);
   assert.equal(
     (await call("workspace", undefined, session.cookie)).status,
     401,
   );
   const change = {
-    version: 0,
+    version: remaining.version,
     message: "Task created",
     posts: [],
     tasks: [{ title: "Record reel" }],

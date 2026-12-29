@@ -141,7 +141,7 @@ const steps = [
   ],
   [
     "Team",
-    "Owners and admins can issue one-time invitation codes and disable access. Share codes privately. Team members choose Use invitation at sign-in.",
+    "Owners and admins can invite members, change roles, disable access and delete members. Share codes privately. Team members choose Use invitation at sign-in.",
   ],
   [
     "Settings",
