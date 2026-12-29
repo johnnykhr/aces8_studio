@@ -28,7 +28,7 @@ Use Node.js 22 or 24. Run npm ci, copy .env.example to .env.local and set develo
 
 ## Creative automation
 
-Open Command Centre to plan one batch per Malaysia day without a provider. Each brief can reuse an existing private file through Revise. Finished candidates go to Approval Inbox. The owner can clear a piece and schedule it in Studio. Save for later proposes the next month. Reserved pieces require review again. Calendar capacity is 30 approved, scheduled or published posts per calendar month across all channels.
+Open Command Centre to plan one batch per Malaysia day without a provider. Each brief can reuse an existing private file through Edit. Finished candidates go to Approval Inbox. Owners and managers can approve and schedule a piece in Studio. Reserved pieces require review again. Calendar capacity is 30 approved, scheduled or published posts per calendar month across all channels.
 
 For paid runs set WAVESPEED_API_KEY and a random CRON_SECRET as sensitive Production variables in Vercel and redeploy. Check Integrations. Set a monthly USD estimate cap in Automation Rules, test a single brief with Generate and Check results, then explicitly enable daily generation. Keep auto generation off until tested. Text, image and video estimates are local reservations, including failed attempts. Monitor provider billing independently. The optional copywriter sends visual prompts to DeepSeek via WaveSpeed. Manual generation uses the exact saved prompt. Media reuse attaches the existing file without sending its contents to WaveSpeed.
 

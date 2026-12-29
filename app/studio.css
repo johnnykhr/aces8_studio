@@ -729,3 +729,27 @@ body:has(#walk[open]) {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+@media (max-width: 960px) {
+  main > header {
+    position: sticky;
+    top: max(6px, env(safe-area-inset-top));
+    z-index: 2;
+    background: linear-gradient(115deg, #1a355bf5, #0a1b36f5);
+    backdrop-filter: blur(14px);
+    box-shadow: 0 5px 16px #081b3524;
+  }
+  html {
+    scroll-padding-top: calc(78px + env(safe-area-inset-top));
+  }
+  main > header .row:first-child {
+    min-width: 0;
+  }
+  main > header b {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  main > header .row:last-child {
+    flex-shrink: 0;
+  }
+}

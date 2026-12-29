@@ -3,9 +3,8 @@ import { useDialog } from "./StudioDialogs";
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
   ArrowRight,
-  Eye,
+  RotateCcw,
   Check,
-  Bookmark,
   Pencil,
   CalendarCheck,
   X,
@@ -191,7 +190,7 @@ function Editor({
         save(v);
       }}
     >
-      <h2>{initial ? "Revise candidate" : "New candidate"}</h2>
+      <h2>{initial ? "Edit candidate" : "New candidate"}</h2>
       <div className="acPair">
         <label>
           Format
@@ -521,8 +520,8 @@ function Setup({
             </label>
             <p>
               Manual runs require separate confirmation. Zero budget blocks all
-              generation. Only the owner can approve up to 30 pieces per
-              calendar month.
+              generation. Owners and managers share 30 approvals per calendar
+              month.
             </p>
           </>
         )}
@@ -879,42 +878,40 @@ export function Automation({ data, page, go, reload, queue }: Props) {
     const editable = can && !["Generating", "Approved"].includes(i.state);
     return (
       <div className="acRowButtons">
-        <button
-          title="View"
-          onClick={() => decide({ action: "view", item: i })}
-        >
-          <Eye />
-          View
-        </button>
         {editable && (
           <>
-            {owner && ["Review", "Reserve"].includes(i.state) && (
+            {["Review", "Reserve"].includes(i.state) && (
               <button
+                title="Approve"
+                aria-label="Approve"
                 className="primary"
                 onClick={() => decide({ action: "approve", item: i })}
               >
                 <Check />
-                Approve
               </button>
             )}
             {i.state !== "Rejected" && (
               <button
+                title="Reject"
+                aria-label="Reject"
                 className="acReject"
                 onClick={() => decide({ action: "reject", item: i })}
               >
                 <X />
-                Reject
               </button>
             )}
-            {["Reserve", "Rejected"].includes(i.state) ? (
-              <button onClick={() => act("restore", i)}>Restore</button>
-            ) : (
-              <button onClick={() => act("reserve", i)}>
-                <Bookmark />
-                Save for later
+            {["Reserve", "Rejected"].includes(i.state) && (
+              <button
+                title="Restore"
+                aria-label="Restore"
+                onClick={() => act("restore", i)}
+              >
+                <RotateCcw />
               </button>
             )}
             <button
+              title="Edit"
+              aria-label="Edit"
               onClick={() => {
                 open(i);
                 say("");
@@ -923,12 +920,17 @@ export function Automation({ data, page, go, reload, queue }: Props) {
               }}
             >
               <Pencil />
-              Revise
             </button>
           </>
         )}
         {i.state === "Approved" && (
-          <button onClick={() => go("Calendar")}>Calendar</button>
+          <button
+            title="Calendar"
+            aria-label="Calendar"
+            onClick={() => go("Calendar")}
+          >
+            <CalendarCheck />
+          </button>
         )}
       </div>
     );
@@ -1219,8 +1221,8 @@ export function Automation({ data, page, go, reload, queue }: Props) {
             {inbox && <Monthly data={data} go={go} />}
             {reserve && (
               <p>
-                Bring an idea back for review or revise its proposed date.
-                Nothing here is scheduled.
+                Bring an idea back for review or edit its proposed date. Nothing
+                here is scheduled.
               </p>
             )}
             {!matches.length && (
@@ -1239,7 +1241,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                   {inbox
                     ? "Finished files arrive here for approval."
                     : reserve
-                      ? "Use Save for later to keep candidates for another month."
+                      ? "No reserved candidates."
                       : "Plan today’s briefs or create a candidate with your own footage."}
                 </p>
                 <button
@@ -1293,12 +1295,31 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                     </thead>
                     <tbody>
                       {matches.slice(0, limit).map((i) => (
-                        <tr key={i.id}>
+                        <tr
+                          key={i.id}
+                          onClick={(e) => {
+                            if (
+                              !(e.target as Element).closest(
+                                "button,a,input,video[controls]",
+                              )
+                            )
+                              decide({ action: "view", item: i });
+                          }}
+                        >
                           <td>
                             <Thumbnail item={i} />
                           </td>
                           <th scope="row">
-                            {i.title}
+                            <button
+                              type="button"
+                              className="acOpenItem"
+                              aria-haspopup="dialog"
+                              onClick={() =>
+                                decide({ action: "view", item: i })
+                              }
+                            >
+                              {i.title}
+                            </button>
                             <small>{i.channels.join(" · ")}</small>
                             {i.issue && <small role="alert">{i.issue}</small>}
                           </th>

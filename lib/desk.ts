@@ -69,9 +69,14 @@ export function validateBoard(posts: Post[], old: Post[], admin: boolean) {
     if (
       !admin &&
       counted(p) &&
-      (!before || !counted(before) || signature(before) !== signature(p))
+      (!before ||
+        (!counted(before) &&
+          !(before.status === "In review" && p.status === "Approved")) ||
+        signature(before) !== signature(p))
     )
-      throw new Notice("Only the owner can approve new or revised content.");
+      throw new Notice(
+        "Submit new or edited posts for review before approval.",
+      );
     if (counted(p) && !p.date && (!before || !counted(before) || before.date))
       throw new Notice("Select a calendar date before approval.");
   }
@@ -181,16 +186,13 @@ export async function editDesk(user: User, b: any) {
     }
     if (action === "approve") {
       if (
-        !admin ||
-        !b.checked ||
+        (!admin && user.role !== "manager") ||
         b.checked !== true ||
         !["Review", "Reserve"].includes(current.state) ||
         !value.file ||
         !value.caption.trim()
       )
-        throw new Notice(
-          "Owner review, media, caption and clearance are required.",
-        );
+        throw new Notice("Review, media, caption and clearance are required.");
       const slot = brief.shape.date.safeParse(b.date);
       if (!slot.success)
         throw new Notice("Choose a valid date and time in Malaysia.");
@@ -203,9 +205,7 @@ export async function editDesk(user: User, b: any) {
         await db("SELECT content FROM studio_board WHERE id=1 FOR UPDATE")
       ).rows[0].content;
       if (monthCount(board.posts, value.date.slice(0, 7)) >= cap)
-        throw new Notice(
-          "This month is full. Save for later or change the month.",
-        );
+        throw new Notice("This month is full. Choose a different month.");
       if (
         board.posts.some(
           (p: Post) =>
@@ -213,9 +213,7 @@ export async function editDesk(user: User, b: any) {
             p.channels.some((c) => value.channels.includes(c)),
         )
       )
-        throw new Notice(
-          "That time is already booked. Revise the publishing time.",
-        );
+        throw new Notice("That time is already booked. Choose another time.");
       postid = Date.now();
       while (board.posts.some((p: Post) => p.id === postid)) postid++;
       board.posts.push(

@@ -236,9 +236,12 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
   ]) {
     assert.equal((await action({ ...approve, date: invalid })).status, 400);
   }
-  assert.equal((await action(approve, "manager")).status, 403);
-  assert.equal((await action({ ...approve, checked: false })).status, 400);
-  assert.equal((await action(approve)).status, 200);
+  assert.equal((await action(approve, "viewer")).status, 403);
+  assert.equal(
+    (await action({ ...approve, checked: false }, "manager")).status,
+    400,
+  );
+  assert.equal((await action(approve, "manager")).status, 200);
   assert.equal((await action(approve)).status, 400);
   const w = await call("workspace");
   assert.equal(w.posts.length, 1);

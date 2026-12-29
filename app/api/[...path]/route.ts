@@ -1,3 +1,4 @@
+import { playback } from "../../../lib/playback";
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { get, head } from "@vercel/blob";
@@ -221,8 +222,6 @@ async function route(req: NextRequest) {
         )
       ).rows[0];
       if (!file) return fail("File missing", 404);
-      const blob = await get(file.path, { access: "private" });
-      if (!blob?.stream) return fail("File unavailable", 404);
       const mime: Record<string, string> = {
         jpg: "image/jpeg",
         jpeg: "image/jpeg",
@@ -233,8 +232,18 @@ async function route(req: NextRequest) {
         webm: "video/webm",
         mp3: "audio/mpeg",
       };
+      const mediaType = mime[file.path.split(".").pop()];
+      if (inline && /^(video|audio)\//.test(mediaType))
+        return await playback(
+          file.path,
+          Number(file.bytes),
+          mediaType,
+          req.headers.get("range"),
+        );
+      const blob = await get(file.path, { access: "private" });
+      if (!blob?.stream) return fail("File unavailable", 404);
       if (inline) {
-        const type = mime[file.path.split(".").pop()];
+        const type = mediaType;
         if (!type) return fail("No preview", 415);
         if (
           req.nextUrl.searchParams.get("size") === "thumb" &&
@@ -281,7 +290,7 @@ async function route(req: NextRequest) {
     if (!write || user.role === "viewer") return fail("Read-only access", 403);
     if (path === "creative") {
       if (
-        (["rules", "approve"].includes(b.action) ||
+        (b.action === "rules" ||
           (!videoTester && ["generate", "collect"].includes(b.action))) &&
         user.role !== "admin"
       )
