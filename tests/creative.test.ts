@@ -1,4 +1,4 @@
-import { transferImage } from "../lib/reference";
+import { transferImage, withReference } from "../lib/reference";
 import { randomUUID, randomBytes, createECDH } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -393,6 +393,7 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
         );
         assert.deepEqual(JSON.parse(String(init.body)).images, [
           "https://cdn.wavespeed.ai/logo.png",
+          "https://cdn.wavespeed.ai/second.png",
         ]);
         return Response.json({ data: { id: "image" } });
       }
@@ -408,6 +409,24 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
         });
       return new Response(Buffer.from("89504e470d0a1a0a", "hex"));
     };
+    await assert.rejects(
+      withReference(
+        "admin",
+        ["one", "two"],
+        { properties: { image: { type: "string" } } },
+        {},
+      ),
+      /Too many/,
+    );
+    await assert.rejects(
+      withReference(
+        "admin",
+        ["one", "two"],
+        { properties: { images: { type: "array", maxItems: 2 } } },
+        { images: ["url"] },
+      ),
+      /Too many/,
+    );
     const image = {
       ...preview,
       id: randomUUID(),
@@ -419,13 +438,14 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
       options: {},
     };
     await pg.query(
-      "INSERT INTO studio_files(id,name,path,ready) VALUES('ref','logo.png','studio/logo.png',true)",
+      "INSERT INTO studio_files(id,name,path,ready) VALUES('ref','logo.png','studio/logo.png',true),('second','second.png','studio/second.png',true)",
     );
     await pg.query(
-      "INSERT INTO studio_references(person,fileid,url) VALUES('admin','ref','https://cdn.wavespeed.ai/logo.png')",
+      "INSERT INTO studio_references(person,fileid,url) VALUES('admin','ref','https://cdn.wavespeed.ai/logo.png'),('admin','second','https://cdn.wavespeed.ai/second.png')",
     );
     assert.equal(
-      (await call("preview", { ...image, reference: "ref" })).status,
+      (await call("preview", { ...image, reference: ["ref", "second"] }))
+        .status,
       200,
     );
     await collect(async () => {}, undefined, image.id);
@@ -464,7 +484,7 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
   } finally {
     global.fetch = original;
   }
-  assert.equal((await action({ ...b, action: "reserve" })).status, 200);
+  assert.equal((await action({ ...b, action: "reject" })).status, 200);
   assert.equal((await action({ ...b, action: "restore" })).status, 400);
   assert.equal((await action({ ...b, rev: 1, action: "restore" })).status, 200);
   await pg.query(
@@ -493,6 +513,33 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
   );
   assert.equal((await action(approve, "manager")).status, 200);
   assert.equal((await action(approve)).status, 400);
+  const firstBoard = await call("workspace");
+  const move = {
+    action: "reschedule",
+    postId: firstBoard.posts[0].id,
+    date: localDay(6) + "T16:45",
+    version: firstBoard.version,
+  };
+  assert.equal((await action(move, "viewer")).status, 403);
+  assert.equal(
+    (await action({ ...move, date: localDay(-1) + "T16:45" })).status,
+    400,
+  );
+  assert.equal((await action(move, "manager")).status, 200);
+  assert.equal((await action(move)).status, 400);
+  assert.equal((await call("workspace")).posts[0].date, move.date);
+  assert.equal(
+    (await call("creative")).items.find((i: any) => i.id === b.id).date,
+    move.date,
+  );
+  assert.equal(
+    (await action({ ...move, version: move.version + 1, date })).status,
+    200,
+  );
+  assert.equal(
+    (await action({ id: b.id, rev: 6, action: "delete" })).status,
+    400,
+  );
   const w = await call("workspace");
   assert.equal(w.posts.length, 1);
   assert.equal(w.posts[0].file, "photo");
@@ -512,6 +559,24 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
     /already booked/,
   );
   assert.equal((await call("workspace")).posts.length, 1);
+  assert.equal((await action({ ...other, action: "delete" })).status, 400);
+  assert.equal((await action({ ...other, action: "reject" })).status, 200);
+  const remove = { id: other.id, rev: other.rev + 1, action: "delete" };
+  assert.equal((await action(remove, "viewer")).status, 403);
+  assert.equal((await action(remove, "manager")).status, 200);
+  assert.equal(
+    (await call("creative")).items.some((i: any) => i.id === other.id),
+    false,
+  );
+  assert.equal(
+    (await action({ ...remove, rev: remove.rev + 1, action: "restore" }))
+      .status,
+    400,
+  );
+  const draftItem = (await call("creative")).items.find(
+    (i: any) => i.state === "Draft",
+  );
+  assert.equal((await action({ ...draftItem, action: "delete" })).status, 200);
   const posts = Array.from({ length: 31 }, (_, i) => ({
     ...w.posts[0],
     id: 100 + i,
@@ -538,6 +603,18 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
     200,
   );
   assert.equal(deliveries.length, 0);
+  const manual = {
+    action: "schedulePost",
+    postId: review.posts[0].id,
+    version: (await call("workspace")).version,
+    date: localDay(7) + "T14:30",
+  };
+  assert.equal((await action(manual, "manager")).status, 400);
+  assert.equal(
+    (await action({ ...manual, checked: true }, "manager")).status,
+    200,
+  );
+  assert.equal((await call("workspace")).posts[0].date, manual.date);
   assert.equal((await call("logout", {})).status, 200);
   assert.equal(
     (await pg.query("SELECT endpoint FROM studio_push")).rows.length,

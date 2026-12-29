@@ -164,7 +164,7 @@ export async function generate(
       if (
         !job ||
         job.rev !== rev ||
-        !["Draft", "Failed", "Review", "Reserve"].includes(job.state) ||
+        !["Draft", "Failed", "Review"].includes(job.state) ||
         (auto &&
           (!rules.active || job.state !== "Draft" || job.run || job.rev !== 0))
       )
@@ -182,6 +182,10 @@ export async function generate(
       const rate = modelFor(job.brief.kind, rules);
       const copywriter = auto && rules.copywriter;
       if (copywriter) rate.cost += 10;
+      if (job.brief.references?.length)
+        throw new Notice(
+          "Edit the brief and generate with a compatible reference model.",
+        );
       await checkBudget(db, day, rate.cost, rules.budget);
       await db(
         "INSERT INTO creative_runs(id,job,day,model,cost,status) VALUES($1,$2,$3,$4,$5,'Submitting')",
@@ -372,7 +376,7 @@ export async function collect(
       }),
     );
   await notify("inbox", saved);
-  return saved + " saved to the inbox. " + rows.length + " jobs checked.";
+  return saved + " saved to Contents. " + rows.length + " jobs checked.";
 }
 export async function daily() {
   const planned = await transaction(async (db) => {

@@ -365,7 +365,7 @@ export function Board({
     ) : (
       <p>Add a campaign name to a post to start a collection.</p>
     );
-  if (page === "Content")
+  if (page === "Posts")
     return (
       <>
         <div className="row section">
@@ -466,7 +466,7 @@ export function Board({
               className="stat"
               key={s}
               onClick={() => {
-                go("Content");
+                go("Posts");
                 setFilter(s);
               }}
             >

@@ -111,6 +111,9 @@ export async function catalog() {
   return {
     models: models.map(({ id, label, kind, type, schema }) => ({
       reference: !!referenceField(schema),
+      referenceLimit: referenceField(schema)?.plural
+        ? (referenceField(schema)?.max ?? 12)
+        : 1,
       id,
       label,
       kind,

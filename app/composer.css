@@ -587,3 +587,44 @@ body dialog#editor:has(.cp) {
     gap: 7px;
   }
 }
+.cpReference {
+  border-style: dashed;
+  background: #f9fbfe;
+}
+.cpReference[data-hover="true"] {
+  background: #e1f1ff;
+  border-color: #2176bc;
+}
+.cpReference .cpPicker button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px #1465b0;
+  background: #d9ecff;
+}
+.refStrip {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.refStrip button {
+  display: block;
+  position: relative;
+  padding: 0;
+  height: 72px;
+  width: 72px;
+  overflow: hidden;
+  border-radius: 9px;
+}
+.refStrip img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.refStrip span {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  background: #122442dc;
+  color: white;
+  font-size: 11px;
+  padding: 3px 6px;
+  border-radius: 6px 0 0 0;
+}

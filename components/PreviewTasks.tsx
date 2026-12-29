@@ -10,7 +10,7 @@ export type Copy = {
   caption: string;
 };
 export type Snapshot = Partial<Brief> & {
-  reference?: string;
+  reference?: string | string[];
   model?: string;
   writer?: string;
   options?: Values;
@@ -242,7 +242,15 @@ export function PreviewTasks({
             <Stamp label="Created" value={r.started} />
             <Stamp label="Scheduled" value={r.context?.date} planned />
             <span className="pill">
-              {pending ? "Generating" : ready ? "Ready to preview" : r.status}
+              {pending ? (
+                <span className="generating" role="status">
+                  Generating…
+                </span>
+              ) : ready ? (
+                "Ready to preview"
+              ) : (
+                r.status
+              )}
             </span>
             <button
               onClick={() => {

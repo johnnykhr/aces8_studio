@@ -20,10 +20,11 @@ import {
   ImageIcon,
   Video,
   Sparkles,
-  Archive,
+  Trash2,
   Inbox,
   RefreshCw,
 } from "lucide-react";
+import { Planner, type PlanCard } from "./Planner";
 import { Schedule } from "./Schedule";
 import { api } from "../lib/client";
 import { channels, type Data } from "../lib/model";
@@ -423,6 +424,7 @@ type Decision = {
   item: Candidate;
   action: "approve" | "reject" | "generate" | "view";
   quote?: string;
+  card?: PlanCard;
 };
 function DecisionDialog({
   decision,
@@ -443,7 +445,7 @@ function DecisionDialog({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [checked, check] = useState(false);
-  const [schedule, choose] = useState(false);
+  const [schedule, choose] = useState(!!decision.card?.scheduled);
   const { item, action, quote } = decision;
   const approval = action === "approve",
     rejection = action === "reject",
@@ -491,10 +493,10 @@ function DecisionDialog({
       {schedule ? (
         <Schedule
           item={item}
-          posts={posts}
+          posts={posts.filter((p) => p.id !== decision.card?.postId)}
           busy={busy}
           error={error}
-          back={() => choose(false)}
+          back={() => (decision.card?.scheduled ? dismiss() : choose(false))}
           confirm={(date) => submit({ checked, date })}
         />
       ) : (
@@ -644,6 +646,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
     [period, choose] = useState(month()),
     [search, find] = useState("");
   const [draftId, resetDraft] = useState(0);
+  const confirmDialog = useDialog();
   const owner = data.user.role === "admin",
     can = data.user.role !== "viewer";
   const notice = (
@@ -682,12 +685,20 @@ export function Automation({ data, page, go, reload, queue }: Props) {
           "save",
           "reject",
           "restore",
-          "reserve",
+          "delete",
+          "reschedule",
+          "schedulePost",
           "generate",
         ].includes(action)
           ? reload()
           : undefined,
       ]);
+      if (
+        ["approve", "reschedule", "schedulePost"].includes(action) &&
+        "date" in extra &&
+        typeof extra.date === "string"
+      )
+        choose(extra.date.slice(0, 7));
       open(undefined);
       decide(undefined);
       if (action === "save") {
@@ -707,7 +718,6 @@ export function Automation({ data, page, go, reload, queue }: Props) {
   if (!desk) return queue.error ? notice : <Skeleton />;
   const { rules: r, items, runs } = desk;
   const pending = items.filter((i) => i.state === "Review"),
-    held = items.filter((i) => i.state === "Reserve"),
     today = items.filter((i) => i.day === localDay());
   const used = monthCount(data.posts, period),
     monthly = runs.filter((i) => i.day.startsWith(period)),
@@ -733,15 +743,9 @@ export function Automation({ data, page, go, reload, queue }: Props) {
       Check results
     </button>
   );
-  const inbox = page === "Approval Inbox",
-    reserve = page === "Content Reserve";
   const matches = items.filter(
     (i) =>
-      (inbox
-        ? i.state === "Review"
-        : reserve
-          ? i.state === "Reserve"
-          : filter === "All" || i.state === filter) &&
+      (filter === "All" || i.state === filter) &&
       [i.title, i.caption, i.kind]
         .join(" ")
         .toLowerCase()
@@ -765,7 +769,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
       <div className="acRowButtons">
         {editable && (
           <>
-            {["Review", "Reserve"].includes(i.state) && (
+            {i.state === "Review" && (
               <button
                 title="Approve"
                 aria-label="Approve"
@@ -773,6 +777,27 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                 onClick={() => decide({ action: "approve", item: i })}
               >
                 <Check />
+              </button>
+            )}
+            {["Draft", "Rejected"].includes(i.state) && (
+              <button
+                aria-label="Delete content"
+                title="Delete content"
+                className="acReject"
+                onClick={() =>
+                  confirmDialog({
+                    kind: "remove",
+                    title: "Delete this content?",
+                    message:
+                      "“" +
+                      i.title +
+                      "” will be removed from Contents for everyone. Media stays in the library.",
+                    action: "Delete content",
+                    accept: () => void act("delete", i),
+                  })
+                }
+              >
+                <Trash2 />
               </button>
             )}
             {i.state !== "Rejected" && (
@@ -785,7 +810,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                 <X />
               </button>
             )}
-            {["Reserve", "Rejected"].includes(i.state) && (
+            {i.state === "Rejected" && (
               <button
                 title="Restore"
                 aria-label="Restore"
@@ -812,7 +837,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
           <button
             title="Calendar"
             aria-label="Calendar"
-            onClick={() => go("Calendar")}
+            onClick={() => go("Content Planner")}
           >
             <CalendarCheck />
           </button>
@@ -838,6 +863,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                 decision.item.kind === "Video" &&
                 decision.item.state === "Draft" &&
                 !desk.runs.some((run) => run.job === decision.item.id))) &&
+            !decision.item.references?.length &&
             !decision.item.file &&
             ["Draft", "Failed"].includes(decision.item.state)
               ? () => generate(decision.item)
@@ -848,7 +874,14 @@ export function Automation({ data, page, go, reload, queue }: Props) {
             fail("");
           }}
           submit={(extra) => {
-            void act(decision.action, decision.item, extra);
+            const card = decision.card;
+            if (card?.postId != null)
+              void act(
+                card.scheduled ? "reschedule" : "schedulePost",
+                undefined,
+                { ...extra, postId: card.postId, version: card.version },
+              );
+            else void act(decision.action, decision.item, extra);
           }}
         />
       )}
@@ -877,8 +910,12 @@ export function Automation({ data, page, go, reload, queue }: Props) {
             </section>
             <div className="acGrid">
               {[
-                ["Approval Inbox", pending.length, Inbox],
-                ["Content Reserve", held.length, Archive],
+                ["Contents", pending.length, Inbox],
+                [
+                  "Content Planner",
+                  data.posts.filter((p) => p.status === "Scheduled").length,
+                  CalendarCheck,
+                ],
                 [
                   "Calendar",
                   monthCount(data.posts, month()) + " / 30",
@@ -905,26 +942,20 @@ export function Automation({ data, page, go, reload, queue }: Props) {
               </div>
               <p>
                 Plan briefs without spending credits. Review the prompts in
-                Content Planner, generate a new asset or attach existing
-                footage.
+                Contents, generate a new asset or attach existing footage.
               </p>
-              {[
-                "Draft",
-                "Generating",
-                "Review",
-                "Reserve",
-                "Failed",
-                "Rejected",
-              ].map((s) => (
-                <div className="acLine" key={s}>
-                  <b>{s}</b>
-                  <progress
-                    max={items.length || 1}
-                    value={items.filter((i) => i.state === s).length}
-                  />
-                  <b>{items.filter((i) => i.state === s).length}</b>
-                </div>
-              ))}
+              {["Draft", "Generating", "Review", "Failed", "Rejected"].map(
+                (s) => (
+                  <div className="acLine" key={s}>
+                    <b>{s}</b>
+                    <progress
+                      max={items.length || 1}
+                      value={items.filter((i) => i.state === s).length}
+                    />
+                    <b>{items.filter((i) => i.state === s).length}</b>
+                  </div>
+                ),
+              )}
               <div className="acActions">
                 <button onClick={() => go("Content Planner")}>
                   Open planner →
@@ -1049,6 +1080,25 @@ export function Automation({ data, page, go, reload, queue }: Props) {
               </>
             )}
           </section>
+        ) : page === "Content Planner" ? (
+          <Planner
+            data={data}
+            items={pending}
+            period={period}
+            setMonth={choose}
+            open={(card, day) => {
+              fail("");
+              say("");
+              const item = day
+                ? { ...card.item, date: day + "T" + card.item.date.slice(11) }
+                : card.item;
+              decide({
+                item,
+                action: can ? "approve" : "view",
+                card: can ? card : undefined,
+              });
+            }}
+          />
         ) : edit || page === "Creative Studio" ? (
           can ? (
             <Editor
@@ -1081,7 +1131,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
           )
         ) : (
           <>
-            {page === "Content Planner" && (
+            {page === "Contents" && (
               <PreviewTasks
                 person={data.user.id}
                 tasks={queue.tasks}
@@ -1095,7 +1145,7 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                 value={search}
                 onChange={(e) => find(e.target.value)}
               />
-              {!inbox && !reserve && (
+              {
                 <>
                   <select
                     aria-label="Filter by status"
@@ -1107,7 +1157,6 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                       "Draft",
                       "Generating",
                       "Review",
-                      "Reserve",
                       "Approved",
                       "Rejected",
                       "Failed",
@@ -1118,138 +1167,95 @@ export function Automation({ data, page, go, reload, queue }: Props) {
                   {planButton}
                   {collectButton}
                 </>
-              )}
+              }
             </div>
-            {inbox && <Monthly data={data} go={go} />}
-            {reserve && (
-              <p>
-                Bring an idea back for review or edit its proposed date. Nothing
-                here is scheduled.
-              </p>
-            )}
+            <Monthly data={data} go={go} />
             {!matches.length && (
               <section className="box acEmpty">
                 <Inbox />
                 <h2>
-                  {search || filter !== "All"
-                    ? "No matches"
-                    : inbox
-                      ? "All caught up"
-                      : reserve
-                        ? "No saved candidates yet"
-                        : "Your planner is empty"}
+                  {search || filter !== "All" ? "No matches" : "No content yet"}
                 </h2>
-                <p>
-                  {inbox
-                    ? "Finished files arrive here for approval."
-                    : reserve
-                      ? "No reserved candidates."
-                      : "Plan today’s briefs or create a candidate with your own footage."}
-                </p>
-                <button
-                  onClick={() =>
-                    go(inbox || reserve ? "Content Planner" : "Creative Studio")
-                  }
-                >
-                  {inbox || reserve ? "Open planner" : "Open Creative Studio"} →
+                <button onClick={() => go("Creative Studio")}>
+                  Open Creative Studio →
                 </button>
               </section>
             )}
-            {matches.length > 0 &&
-              (reserve ? (
-                <div className="acCards">
-                  {matches.slice(0, limit).map((i) => (
-                    <article key={i.id} className="box">
-                      <div className="acLine">
-                        <small>
-                          {i.kind} · {i.day}
-                        </small>
-                        <b className="acBadge">{i.state}</b>
-                      </div>
-                      {i.file && <Preview file={i.file} kind={i.kind} />}
-                      <h2>{i.title}</h2>
-                      <p>
-                        {i.date.replace("T", " ")} MYT ·{" "}
-                        {i.channels.join(" / ")}
-                      </p>
-                      <p className="acCaption">{i.caption}</p>
-                      {actions(i)}
-                    </article>
-                  ))}
-                </div>
-              ) : (
-                <div className="acTableWrap">
-                  <table className="acTable" aria-label={page}>
-                    <thead>
-                      <tr>
-                        {[
-                          "Media",
-                          "Title",
-                          "Created",
-                          "Scheduled",
-                          "Status",
-                          "Actions",
-                        ].map((h) => (
-                          <th key={h} scope="col">
-                            {h}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {matches.slice(0, limit).map((i) => (
-                        <tr
-                          key={i.id}
-                          onClick={(e) => {
-                            if (
-                              !(e.target as Element).closest(
-                                "button,a,input,video[controls]",
-                              )
-                            )
-                              decide({ action: "view", item: i });
-                          }}
-                        >
-                          <td>
-                            <Thumbnail item={i} />
-                          </td>
-                          <th scope="row">
-                            <button
-                              type="button"
-                              className="acOpenItem"
-                              aria-haspopup="dialog"
-                              onClick={() =>
-                                decide({ action: "view", item: i })
-                              }
-                            >
-                              {i.title}
-                            </button>
-                            <small>
-                              {i.kind} · {i.channels.join(" · ")}
-                            </small>
-                            {i.issue && <small role="alert">{i.issue}</small>}
-                          </th>
-                          <td>
-                            <Stamp label="Created" value={i.created || i.day} />
-                          </td>
-                          <td>
-                            <Stamp
-                              label="Scheduled"
-                              value={i.date}
-                              planned={i.state !== "Approved"}
-                            />
-                          </td>
-                          <td>
-                            <span className="acBadge" data-state={i.state}>
-                              {i.state}
-                            </span>
-                          </td>
-                          <td>{actions(i)}</td>
-                        </tr>
+            {matches.length > 0 && (
+              <div className="acTableWrap">
+                <table className="acTable" aria-label={page}>
+                  <thead>
+                    <tr>
+                      {[
+                        "Media",
+                        "Title",
+                        "Created",
+                        "Scheduled",
+                        "Status",
+                        "Actions",
+                      ].map((h) => (
+                        <th key={h} scope="col">
+                          {h}
+                        </th>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
-              ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {matches.slice(0, limit).map((i) => (
+                      <tr
+                        key={i.id}
+                        onClick={(e) => {
+                          if (
+                            !(e.target as Element).closest(
+                              "button,a,input,video[controls]",
+                            )
+                          )
+                            decide({ action: "view", item: i });
+                        }}
+                      >
+                        <td>
+                          <Thumbnail item={i} />
+                        </td>
+                        <th scope="row">
+                          <button
+                            type="button"
+                            className="acOpenItem"
+                            aria-haspopup="dialog"
+                            onClick={() => decide({ action: "view", item: i })}
+                          >
+                            {i.title}
+                          </button>
+                          <small>
+                            {i.kind} · {i.channels.join(" · ")}
+                          </small>
+                          {i.issue && <small role="alert">{i.issue}</small>}
+                        </th>
+                        <td>
+                          <Stamp label="Created" value={i.created || i.day} />
+                        </td>
+                        <td>
+                          <Stamp
+                            label="Scheduled"
+                            value={i.date}
+                            planned={i.state !== "Approved"}
+                          />
+                        </td>
+                        <td>
+                          <span className="acBadge" data-state={i.state}>
+                            {i.state === "Generating" ? (
+                              <span className="generating">Generating…</span>
+                            ) : (
+                              i.state
+                            )}
+                          </span>
+                        </td>
+                        <td>{actions(i)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
             {matches.length > limit && (
               <button onClick={() => more(limit + 24)}>
                 Show more · {matches.length - limit} remaining

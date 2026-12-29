@@ -28,7 +28,7 @@ export async function desk() {
   const [rules, items, runs] = await Promise.all([
     config(query),
     query(
-      "SELECT id,day,created_at AS created,slot,rev,state,issue,postid,brief FROM creative_jobs ORDER BY day DESC,slot NULLS FIRST,created_at DESC NULLS LAST,id",
+      "SELECT id,day,created_at AS created,slot,rev,state,issue,postid,brief FROM creative_jobs WHERE state<>'Deleted' ORDER BY day DESC,slot NULLS FIRST,created_at DESC NULLS LAST,id",
     ),
     query(
       "SELECT day,model,cost,status,job FROM creative_runs ORDER BY started DESC LIMIT 3000",
@@ -135,11 +135,72 @@ export async function editDesk(user: User, b: any) {
       const n = await batch(db, rules);
       if (n) await event("Planned " + n + " creative briefs");
       return n
-        ? n + " new briefs ready in Content Planner."
+        ? n + " new briefs ready in Contents."
         : "Today’s daily briefs already exist.";
     }
+    if (b.action === "reschedule" || b.action === "schedulePost") {
+      if (!admin && user.role !== "manager")
+        throw new Notice("Manager access required.");
+      const date = brief.shape.date.parse(b.date);
+      if (Date.parse(date + "+08:00") <= Date.now())
+        throw new Notice("Choose a future time in Malaysia.");
+      const row = (
+        await db(
+          "SELECT version,content FROM studio_board WHERE id=1 FOR UPDATE",
+        )
+      ).rows[0];
+      const posts: Post[] = row.content.posts;
+      const target = posts.find((p) => p.id === b.postId);
+      if (row.version !== b.version || !target)
+        throw new Notice("Calendar changed. Refresh first.");
+      if (b.action === "schedulePost") {
+        if (
+          !["In review", "Approved"].includes(target.status) ||
+          !target.file ||
+          !target.caption.trim() ||
+          b.checked !== true
+        )
+          throw new Notice("Review the post with media and caption first.");
+        const file = (
+          await db("SELECT path FROM studio_files WHERE ready AND id=$1", [
+            target.file,
+          ])
+        ).rows[0];
+        if (
+          !file ||
+          !mediaKind(file.path) ||
+          (target.channels.includes("YouTube") &&
+            mediaKind(file.path) !== "Video")
+        )
+          throw new Notice("Check the media for the selected channels.");
+      } else if (target.status !== "Scheduled")
+        throw new Notice("Only scheduled posts can be moved.");
+      const others = posts.filter((p) => p.id !== target.id);
+      if (monthCount(others, date.slice(0, 7)) >= cap)
+        throw new Notice("This month is full. Choose a different month.");
+      if (
+        others.some(
+          (p) =>
+            p.date === date &&
+            p.channels.some((c) => target.channels.includes(c)),
+        )
+      )
+        throw new Notice("That time is already booked. Choose another time.");
+      target.date = date;
+      target.status = "Scheduled";
+      await db(
+        "UPDATE studio_board SET version=version+1,content=$1 WHERE id=1",
+        [JSON.stringify(row.content)],
+      );
+      await db(
+        "UPDATE creative_jobs SET brief=jsonb_set(brief,'{date}',to_jsonb($1::text)),rev=rev+1 WHERE postid=$2 AND state='Approved'",
+        [date, target.id],
+      );
+      await event("Scheduled · " + target.title + " · " + date + " MYT");
+      return "Schedule saved · " + date.replace("T", " ") + " MYT";
+    }
     const action = z
-      .enum(["save", "reserve", "reject", "restore", "approve"])
+      .enum(["save", "delete", "reject", "restore", "approve"])
       .parse(b.action);
     const current = b.id
       ? (
@@ -152,9 +213,24 @@ export async function editDesk(user: User, b: any) {
       throw new Notice("This candidate changed. Refresh and try again.");
     if (
       (!current && action !== "save") ||
-      ["Generating", "Approved"].includes(current?.state)
+      ["Generating", "Approved", "Deleted"].includes(current?.state)
     )
       throw new Notice("This item is locked.");
+    if (action === "delete") {
+      if (
+        (!admin && user.role !== "manager") ||
+        !["Draft", "Rejected"].includes(current.state)
+      )
+        throw new Notice(
+          "Only drafts and rejected content can be deleted by a manager or admin.",
+        );
+      await db(
+        "UPDATE creative_jobs SET state='Deleted',rev=rev+1 WHERE id=$1",
+        [current.id],
+      );
+      await event("Deleted " + current.state + " · " + current.brief.title);
+      return "Content removed. Media kept in the library.";
+    }
     const value = brief.parse(action === "save" ? b.brief : current.brief);
     if (value.file) {
       const f = (
@@ -169,14 +245,6 @@ export async function editDesk(user: User, b: any) {
     }
     let state = value.file ? "Review" : "Draft";
     let postid: number | null = null;
-    if (action === "reserve") {
-      state = "Reserve";
-      const next = new Date(localDay());
-      next.setUTCDate(1);
-      next.setUTCMonth(next.getUTCMonth() + 1);
-      if (value.date.slice(0, 7) < next.toISOString().slice(0, 7))
-        value.date = next.toISOString().slice(0, 10) + "T" + rules.time;
-    }
     if (action === "reject") {
       state = "Rejected";
       value.note = z
@@ -188,7 +256,7 @@ export async function editDesk(user: User, b: any) {
       if (
         (!admin && user.role !== "manager") ||
         b.checked !== true ||
-        !["Review", "Reserve"].includes(current.state) ||
+        current.state !== "Review" ||
         !value.file ||
         !value.caption.trim()
       )
@@ -242,10 +310,8 @@ export async function editDesk(user: User, b: any) {
     return state === "Approved"
       ? "Added to the Studio calendar. Publishing is manual."
       : state === "Review"
-        ? "Sent to Approval Inbox."
-        : state === "Reserve"
-          ? "Moved to Content Reserve."
-          : state + " saved.";
+        ? "Sent to Contents for review."
+        : state + " saved.";
   });
   return { message, enteredReview };
 }

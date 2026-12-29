@@ -17,6 +17,7 @@ export type Field = {
 export type Schema = { properties: Record<string, Field>; required?: string[] };
 export type Model = {
   reference?: boolean;
+  referenceLimit?: number;
   id: string;
   label: string;
   type: string;

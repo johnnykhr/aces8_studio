@@ -146,7 +146,7 @@ export function Notifications({
         </p>
         {(
           [
-            ["inbox", "Approval Inbox", inbox, Inbox],
+            ["inbox", "Contents", inbox, Inbox],
             ["content", "Posts in review", posts, Files],
           ] as const
         ).map(([target, label, count, Icon]) => (

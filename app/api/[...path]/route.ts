@@ -379,7 +379,17 @@ async function route(req: NextRequest) {
           "Video testing is limited to five-second Wan previews.",
           403,
         );
-      const reference = z.string().max(50).optional().parse(b.reference);
+      const refs = z
+        .array(z.string().min(1).max(50))
+        .max(12)
+        .parse(
+          Array.isArray(b.reference)
+            ? b.reference
+            : b.reference
+              ? [b.reference]
+              : [],
+        );
+      const reference = refs.length ? [...new Set(refs)] : undefined;
       const settings = reference
         ? await withReference(
             user.id,

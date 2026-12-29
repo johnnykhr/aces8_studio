@@ -1,3 +1,4 @@
+import { Trash2 } from "lucide-react";
 import { Composer, assetKind } from "./Composer";
 
 import { useDialog } from "./StudioDialogs";
@@ -172,6 +173,8 @@ export function Editor({
           {edit && (
             <button
               className="danger"
+              aria-label="Delete post"
+              title="Delete post"
               disabled={busy}
               onClick={() =>
                 showDialog({
@@ -183,7 +186,7 @@ export function Editor({
                 })
               }
             >
-              Delete post
+              <Trash2 size={16} />
             </button>
           )}
         </>

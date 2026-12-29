@@ -38,12 +38,38 @@ export async function transferImage(bytes: ArrayBuffer, ext: string) {
 }
 export async function withReference(
   person: string,
-  id: string,
+  ids: string[],
   schema: Schema,
   settings: Values,
 ) {
   const field = referenceField(schema);
   if (!field) throw new Notice("Choose a model with an image input.");
+  const existing = settings[field.key] ?? [];
+  if (field.plural && !Array.isArray(existing))
+    throw new Notice("Check the reference URL list.");
+  if (
+    !ids.length ||
+    ids.length > 12 ||
+    (field.plural
+      ? ids.length + existing.length > (field.max ?? 12)
+      : ids.length !== 1)
+  )
+    throw new Notice(
+      "Too many references for this model. Remove images or choose another model.",
+    );
+  const urls: string[] = [];
+  for (let i = 0; i < ids.length; i += 3)
+    urls.push(
+      ...(await Promise.all(
+        ids.slice(i, i + 3).map((id) => imageUrl(person, id)),
+      )),
+    );
+  return {
+    ...settings,
+    [field.key]: field.plural ? [...urls, ...existing] : urls[0],
+  };
+}
+async function imageUrl(person: string, id: string) {
   const row = (
     await query("SELECT path,bytes FROM studio_files WHERE id=$1 AND ready", [
       id,
@@ -74,11 +100,5 @@ export async function withReference(
       [person, id, url],
     );
   }
-  const existing = settings[field.key];
-  if (field.plural && existing != null && !Array.isArray(existing))
-    throw new Notice("Check the reference URL list.");
-  return {
-    ...settings,
-    [field.key]: field.plural ? [url, ...(existing ?? [])] : url,
-  };
+  return url as string;
 }

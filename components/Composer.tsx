@@ -80,7 +80,17 @@ export function Composer(props: Props) {
   const storageKey = brief ? keyFor(data.user.id, (brief as Candidate).id) : "";
   const [restore] = useState(() => readDraft(storageKey));
   const start = post ?? { ...brief!, ...restore };
-  const [reference, setReference] = useState(restore.reference ?? "");
+  const [reference, setReference] = useState<string[]>(() =>
+    Array.isArray(restore.reference)
+      ? restore.reference
+      : restore.reference
+        ? [restore.reference]
+        : (start.references ?? []),
+  );
+  const [refOpen, showRefs] = useState(false),
+    [refQuery, searchRefs] = useState(""),
+    [refDrag, dragRefs] = useState(false);
+
   const referencePicker = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState(start.title),
     [caption, setCaption] = useState(start.caption),
@@ -127,9 +137,35 @@ export function Composer(props: Props) {
   const config = useModels(kind, admin, restore);
   const { writer, model } = config;
   const refField = referenceField(config.schema);
-  const refFile = files.find((f) => f.id === reference);
+  const refImages = files.filter(
+    (f) =>
+      assetKind(f) === "Image" &&
+      f.bytes <= 20 * 1024 * 1024 &&
+      (f.folder + " " + f.name).toLowerCase().includes(refQuery.toLowerCase()),
+  );
+  const refLimit = refField?.plural ? (refField.max ?? 12) : refField ? 1 : 0;
+  const extra =
+    refField?.plural && Array.isArray(config.settings[refField.key])
+      ? config.settings[refField.key].length
+      : 0;
+  const incompatible =
+    reference.length > 0 && reference.length + extra > refLimit;
+  function toggleRef(id: string) {
+    setReference((prev) =>
+      prev.includes(id)
+        ? prev.filter((x) => x !== id)
+        : prev.length < 12
+          ? [...prev, id]
+          : prev,
+    );
+  }
   const compatible =
-    config.list?.models.filter((m) => m.kind === kind && m.reference) ?? [];
+    config.list?.models.filter(
+      (m) =>
+        m.kind === kind &&
+        m.reference &&
+        (m.referenceLimit ?? 1) >= reference.length,
+    ) ?? [];
   const suggested =
     compatible.find((m) => m.id === "google/nano-banana/edit") ??
     compatible.find(
@@ -370,51 +406,71 @@ export function Composer(props: Props) {
   }
   async function upload(list: FileList, asReference = false) {
     if (!list.length || uploading || job) return;
+    const batch = Array.from(list);
+    if (
+      asReference &&
+      (batch.length + reference.length > 12 ||
+        batch.some(
+          (f) =>
+            mediaKind(f.name) !== "Image" ||
+            !f.size ||
+            f.size > 20 * 1024 * 1024,
+        ))
+    )
+      return report(
+        "Choose up to 12 JPG, PNG or WebP references, each up to 20 MB.",
+      );
     const f = list[0],
       type = mediaKind(f.name);
     if (!data.storage) return report("Private storage is unavailable.");
-    if (list.length !== 1 || !type || !f.size || f.size > 512 * 1024 * 1024)
+    if (
+      (!asReference && list.length !== 1) ||
+      !type ||
+      !f.size ||
+      f.size > 512 * 1024 * 1024
+    )
       return report(
         "Choose one JPG, PNG, WebP, MP4, MOV or WebM file up to 512 MB.",
       );
-    if (asReference && (type !== "Image" || f.size > 20 * 1024 * 1024))
-      return report("Select one JPG, PNG or WebP reference up to 20 MB.");
     if (!asReference && type !== kind)
       return report("Switch to " + type + " before uploading this file.");
     track(0);
     report("");
     browse(false);
     try {
-      const folder = asReference ? "References" : "Studio uploads",
-        name = f.name;
-      const { id, pathname, clientToken } = await api("upload", {
-        name,
-        folder,
-        ext: name.split(".").pop()?.toLowerCase(),
-      });
-      await put(pathname, f, {
-        token: clientToken,
-        access: "private",
-        multipart: f.size > 5 * 1024 * 1024,
-        onUploadProgress: (p) => track(Math.round(p.percentage)),
-      });
-      await api("complete", { id });
-      const uploaded = {
-        id,
-        name,
-        folder,
-        bytes: f.size,
-        ext: name.split(".").pop()!,
-      };
-      add((old) => [uploaded, ...old]);
-      if (asReference) {
-        setReference(id);
-        return;
+      for (const [index, f] of batch.entries()) {
+        const folder = asReference ? "References" : "Studio uploads",
+          name = f.name;
+        const { id, pathname, clientToken } = await api("upload", {
+          name,
+          folder,
+          ext: name.split(".").pop()?.toLowerCase(),
+        });
+        await put(pathname, f, {
+          token: clientToken,
+          access: "private",
+          multipart: f.size > 5 * 1024 * 1024,
+          onUploadProgress: (p) =>
+            track(Math.round((100 * index + p.percentage) / batch.length)),
+        });
+        await api("complete", { id });
+        const uploaded = {
+          id,
+          name,
+          folder,
+          bytes: f.size,
+          ext: name.split(".").pop()!,
+        };
+        add((old) => [uploaded, ...old]);
+        if (asReference) {
+          setReference((prev) => [...prev, id]);
+          continue;
+        }
+        attach(id);
+        setTitle((old) =>
+          old.trim() ? old : name.replace(/\.[^.]+$/, "").slice(0, 180),
+        );
       }
-      attach(id);
-      setTitle((old) =>
-        old.trim() ? old : name.replace(/\.[^.]+$/, "").slice(0, 180),
-      );
     } catch (e) {
       report(String(e));
     } finally {
@@ -437,6 +493,7 @@ export function Composer(props: Props) {
         e.preventDefault();
         if (uploading || job || !selected.length || !title.trim()) return;
         const common = {
+          references: reference,
           title: title.trim(),
           channels: selected,
           caption,
@@ -520,7 +577,7 @@ export function Composer(props: Props) {
           >
             {pending ? (
               <div role="status">
-                <Sparkles /> {message}
+                <span className="generating">Generating…</span>
               </div>
             ) : progress !== null ? (
               <div role="status">
@@ -804,19 +861,41 @@ export function Composer(props: Props) {
                   onChange={(e) => describe(e.target.value)}
                 />
               </label>
-              <div className="cpReference">
-                <div className="cpLine">
-                  <strong>Reference image</strong>
+              <div
+                className="cpReference"
+                data-hover={refDrag}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  dragRefs(true);
+                }}
+                onDragLeave={() => dragRefs(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  dragRefs(false);
+                  void upload(e.dataTransfer.files, true);
+                }}
+              >
+                <strong>Reference images · {reference.length}/12</strong>
+                <div className="cpTools">
+                  <button
+                    type="button"
+                    disabled={uploading || !!job}
+                    aria-expanded={refOpen}
+                    onClick={() => showRefs(!refOpen)}
+                  >
+                    Media library
+                  </button>
                   <button
                     type="button"
                     disabled={uploading || !!job || !data.storage}
                     onClick={() => referencePicker.current?.click()}
                   >
-                    Upload reference
+                    Upload images
                   </button>
                 </div>
                 <input
                   hidden
+                  multiple
                   ref={referencePicker}
                   type="file"
                   accept=".png,.jpg,.jpeg,.webp"
@@ -825,44 +904,85 @@ export function Composer(props: Props) {
                     e.target.value = "";
                   }}
                 />
-                <select
-                  aria-label="Reference from Media Library"
-                  value={reference}
-                  disabled={uploading || !!job}
-                  onChange={(e) => setReference(e.target.value)}
-                >
-                  <option value="">Choose from Media Library (optional)</option>
-                  {reference && !refFile && (
-                    <option value={reference}>Selected reference</option>
-                  )}
-                  {files
-                    .filter((f) => assetKind(f) === "Image")
-                    .map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.name} · {locationLabel(f.folder)}
-                      </option>
-                    ))}
-                </select>
-                {reference ? (
+                <small>Drop images here · JPG, PNG or WebP · 20 MB each</small>
+                {refOpen && (
+                  <div className="cpPicker">
+                    <input
+                      type="search"
+                      aria-label="Search reference images"
+                      placeholder="Search images or folders"
+                      value={refQuery}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") e.preventDefault();
+                      }}
+                      onChange={(e) => searchRefs(e.target.value)}
+                    />
+                    <div>
+                      {refImages.map((f) => (
+                        <button
+                          type="button"
+                          key={f.id}
+                          title={locationLabel(f.folder) + " · " + f.name}
+                          aria-pressed={reference.includes(f.id)}
+                          disabled={
+                            uploading ||
+                            !!job ||
+                            (reference.length >= 12 &&
+                              !reference.includes(f.id))
+                          }
+                          onClick={() => toggleRef(f.id)}
+                        >
+                          <img
+                            alt=""
+                            loading="lazy"
+                            src={
+                              "/api/media/" +
+                              encodeURIComponent(f.id) +
+                              "?size=thumb"
+                            }
+                          />
+                          <span>
+                            {reference.includes(f.id) ? "✓ " : ""}
+                            {f.name}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                    {!refImages.length && <small>No matching images.</small>}
+                  </div>
+                )}
+                {reference.length > 0 && (
                   <>
-                    <div className="cpRefRow">
-                      <img
-                        src={"/api/media/" + encodeURIComponent(reference)}
-                        alt="Selected reference"
-                      />
-                      <span>{refFile?.name ?? "Reference"}</span>
-                      <button
-                        type="button"
-                        disabled={uploading || !!job}
-                        onClick={() => setReference("")}
-                      >
-                        Remove
-                      </button>
+                    <div className="refStrip">
+                      {reference.map((id, i) => (
+                        <button
+                          type="button"
+                          key={id}
+                          disabled={uploading || !!job}
+                          title={files.find((f) => f.id === id)?.name}
+                          aria-label={"Remove reference " + (i + 1)}
+                          onClick={() => toggleRef(id)}
+                        >
+                          <img
+                            alt=""
+                            src={
+                              "/api/media/" +
+                              encodeURIComponent(id) +
+                              "?size=thumb"
+                            }
+                          />
+                          <span>{i + 1} ×</span>
+                        </button>
+                      ))}
                     </div>
                     {config.schema &&
-                      (!refField ? (
+                      (incompatible ? (
                         <div role="alert">
-                          This model cannot use your reference.{" "}
+                          {refLimit
+                            ? "This model accepts " +
+                              refLimit +
+                              " image(s) including URLs."
+                            : "This model does not accept references."}{" "}
                           {suggested && (
                             <button
                               type="button"
@@ -875,20 +995,14 @@ export function Composer(props: Props) {
                         </div>
                       ) : (
                         <small>
-                          Sent to WaveSpeed for pricing and generation as{" "}
-                          {refField.key}.{" "}
-                          {refField.plural
-                            ? "Other image URLs follow it."
-                            : "This replaces the URL in that field."}{" "}
-                          Check logo lettering before approval.
+                          Sent to WaveSpeed for pricing and generation in the
+                          order shown.{" "}
+                          {refField?.plural
+                            ? "Additional URLs follow these images."
+                            : "Replaces the image URL in model settings."}
                         </small>
                       ))}
                   </>
-                ) : (
-                  <small>
-                    Use the original ACES8 logo or a visual guide. JPG, PNG or
-                    WebP up to 20 MB.
-                  </small>
                 )}
               </div>
               <div className="cpGenerate">
@@ -916,8 +1030,7 @@ export function Composer(props: Props) {
                     className="primary"
                     disabled={
                       !allowed ||
-                      (!job &&
-                        (!config.enabled || (!!reference && !refField))) ||
+                      (!job && (!config.enabled || incompatible)) ||
                       uploading ||
                       !data.storage ||
                       ((needsPrompt || !!prompt.trim()) &&
@@ -926,15 +1039,17 @@ export function Composer(props: Props) {
                     onClick={() => (job ? void poll(job) : generatePreview())}
                   >
                     <Sparkles />
-                    {quoting
-                      ? "Checking cost…"
-                      : pending
-                        ? "Generating…"
-                        : job
-                          ? "Check preview"
-                          : result
-                            ? "Generate again"
-                            : "Generate"}
+                    {quoting ? (
+                      "Checking cost…"
+                    ) : pending ? (
+                      <span className="generating">Generating…</span>
+                    ) : job ? (
+                      "Check preview"
+                    ) : result ? (
+                      "Generate again"
+                    ) : (
+                      "Generate"
+                    )}
                   </button>
                 </div>
                 {message && <small role="status">{message}</small>}

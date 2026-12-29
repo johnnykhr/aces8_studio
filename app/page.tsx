@@ -9,7 +9,6 @@ import {
   PanelsTopLeft,
   Palette,
   Inbox,
-  Archive,
   SlidersHorizontal,
   Brush,
   ChartNoAxesCombined,
@@ -48,16 +47,16 @@ import {
 const headings: Record<number, string> = {
   0: "WORKSPACE",
   4: "AI AUTOMATION",
-  10: "PRODUCTION",
-  13: "INSIGHTS",
-  17: "MANAGEMENT",
+  9: "PRODUCTION",
+  12: "INSIGHTS",
+  16: "MANAGEMENT",
 };
 const pages = [
   "Overview",
   "Calendar",
-  "Content",
+  "Posts",
   "Media library",
-  ...sections.slice(0, 6),
+  ...sections.slice(0, 5),
   "Campaigns",
   "Tasks",
   "Brand Kit",
@@ -80,7 +79,6 @@ const icons = [
   PanelsTopLeft,
   Palette,
   Inbox,
-  Archive,
   SlidersHorizontal,
   Megaphone,
   ListChecks,
@@ -102,18 +100,18 @@ const steps = [
   ],
   [
     "Content Planner",
-    "Open a brief to change the caption, choose a time or reuse a private file. Saving with media sends it to the inbox.",
+    "Drag a post onto a day to review and schedule it, or select a scheduled post to move it.",
   ],
   [
-    "Approval Inbox",
-    "Owners, admins and managers review content and schedule up to 30 per calendar month. Reserve the rest for later. Publishing is manual.",
+    "Contents",
+    "Owners, admins and managers review content and schedule up to 30 per calendar month. Choose another month when full. Publishing is manual.",
   ],
   [
     "Overview",
     "Check the next seven days or switch to recorded views. Select a status card to filter posts.",
   ],
   [
-    "Content",
+    "Posts",
     "Choose New post, set channels and captions, then save a draft. Owners, admins and managers can edit. Viewers have read-only access.",
   ],
   [
@@ -129,7 +127,7 @@ const steps = [
     "Enter a task, choose its assignee and select Add task. Tick the box when done.",
   ],
   [
-    "Content",
+    "Posts",
     "Change a draft to In review. An editor can open it and approve it. This does not publish the post.",
   ],
   [
@@ -258,9 +256,9 @@ export default function Studio() {
   }
   useEffect(() => {
     if (location.hash === "#profile") select("My profile");
-    if (location.hash === "#inbox") select("Approval Inbox");
+    if (location.hash === "#inbox") select("Contents");
     if (location.hash === "#content") {
-      select("Content");
+      select("Posts");
       filterBy("In review");
     }
     collapse(localStorage.studioFold === "1");
@@ -341,7 +339,7 @@ export default function Studio() {
   }
   const queue = useQueue(data, sections.includes(page));
   function visit(target: string) {
-    go(target === "content" ? "Content" : "Approval Inbox");
+    go(target === "content" ? "Posts" : "Contents");
     if (target === "content") filterBy("In review");
     void reload();
     void queue.refresh(true);

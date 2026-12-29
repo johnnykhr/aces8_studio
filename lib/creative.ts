@@ -4,8 +4,7 @@ export const sections = [
   "Command Centre",
   "Content Planner",
   "Creative Studio",
-  "Approval Inbox",
-  "Content Reserve",
+  "Contents",
   "Automation Rules",
   "Brand Kit",
   "AI Performance",
@@ -70,6 +69,7 @@ export const defaults: Rules = {
 export const brief = z.object({
   title,
   kind: z.enum(["Image", "Video"]),
+  references: z.array(z.string().min(1).max(50)).max(12).optional(),
   prompt: z.string().trim().min(3).max(2500),
   caption: z.string().max(4000),
   date: z.iso
@@ -86,14 +86,7 @@ export type Candidate = Brief & {
   day: string;
   created?: string | null;
   rev: number;
-  state:
-    | "Draft"
-    | "Generating"
-    | "Review"
-    | "Reserve"
-    | "Rejected"
-    | "Approved"
-    | "Failed";
+  state: "Draft" | "Generating" | "Review" | "Rejected" | "Approved" | "Failed";
   issue: string;
   postid: number | null;
 };
