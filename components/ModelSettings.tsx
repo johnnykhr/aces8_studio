@@ -4,7 +4,6 @@ import {
   type Catalog,
   type Schema,
   type Values,
-  type Model,
   type Field,
   normalize,
   writerSchema,
@@ -17,7 +16,12 @@ function defaults(schema: Schema) {
   return Object.fromEntries(
     Object.entries(schema.properties)
       .filter(([k, v]) => k !== "prompt" && v.default != null)
-      .map(([k, v]) => [k, v.default]),
+      .map(([k, v]) => [
+        k,
+        ["enable_sync_mode", "enable_base64_output"].includes(k)
+          ? false
+          : v.default,
+      ]),
   );
 }
 export function useModels(kind: string, admin: boolean) {
@@ -69,7 +73,21 @@ export function useModels(kind: string, admin: boolean) {
       .then((x) => {
         if (live) {
           show({ ...x, id: model.id });
-          change(defaults(x.schema));
+          const initial = defaults(x.schema);
+          const portrait: Record<string, string> = {
+            "wavespeed-ai/flux-dev": "1024*1280",
+            "wavespeed-ai/flux-schnell": "1024*1280",
+            "wavespeed-ai/wan-2.2/t2v-480p": "480*832",
+            "wavespeed-ai/wan-2.2/t2v-720p": "720*1280",
+          };
+          const size = x.schema.properties.size;
+          if (
+            size &&
+            portrait[model.id] &&
+            (!size.enum || size.enum.includes(portrait[model.id]))
+          )
+            initial.size = portrait[model.id];
+          change(initial);
         }
       })
       .catch(() => {
@@ -118,7 +136,7 @@ function FieldInput({
     json = f.type === "object" || f.type === "array";
   const choices = f.enum ?? (f.type === "boolean" ? [true, false] : null);
   const locked = ["enable_sync_mode", "enable_base64_output"].includes(name);
-  const label = title(name);
+  const label = name === "size" ? "Resolution (size)" : title(name);
   return (
     <label
       className={
@@ -175,7 +193,9 @@ function FieldInput({
           step={f.type === "integer" ? 1 : "any"}
           value={value ?? ""}
           placeholder={
-            numeric ? (f.minimum ?? "") + " … " + (f.maximum ?? "") : "Default"
+            numeric && (f.minimum != null || f.maximum != null)
+              ? (f.minimum ?? "") + " … " + (f.maximum ?? "")
+              : "Default"
           }
           onChange={(e) =>
             set(
@@ -187,6 +207,14 @@ function FieldInput({
             )
           }
         />
+      )}
+      {json && (
+        <details>
+          <summary>Input format</summary>
+          <pre style={{ whiteSpace: "pre-wrap", fontSize: 11 }}>
+            {JSON.stringify(field, null, 2)}
+          </pre>
+        </details>
       )}
       {locked ? (
         <small>Off for Studio previews</small>
@@ -254,7 +282,7 @@ function Picker({
   return (
     <div className="cpPickerField">
       <label>
-        {name} · {filtered.length}
+        {name} · {filtered.filter((i) => i.id !== "none").length}
         <input
           type="search"
           value={query}

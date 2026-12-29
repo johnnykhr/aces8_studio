@@ -117,6 +117,9 @@ export function Composer(props: Props) {
   const allowed =
     admin ||
     ((config.list?.videoTester || props.videoTester) && kind === "Video");
+  const needsPrompt =
+    writer.id !== "none" ||
+    Object.hasOwn(config.schema?.properties ?? {}, "prompt");
   const [quoting, quote] = useState(false);
   const [outputs, setOutputs] = useState<Asset[]>([]);
   const [pending, waitFor] = useState(false),
@@ -190,7 +193,7 @@ export function Composer(props: Props) {
       id: crypto.randomUUID(),
       model: model.id,
       writer: writer.id,
-      prompt,
+      prompt: prompt.trim() || model.label,
       kind,
       settings: config.settings,
       options: config.options,
@@ -584,12 +587,15 @@ export function Composer(props: Props) {
                 <small>
                   {!allowed
                     ? "An Owner or Admin can generate previews."
-                    : writer.id !== "none"
-                      ? "The LLM refines your prompt and suggests a title and caption. Existing text stays in place."
-                      : "Generate media from your exact prompt. Add your own title and caption."}
+                    : config.schema &&
+                        !Object.hasOwn(config.schema.properties, "prompt")
+                      ? "This model uses the reference inputs below Model settings. The prompt is for copy only."
+                      : writer.id !== "none"
+                        ? "The LLM refines your prompt and suggests a title and caption. Existing text stays in place."
+                        : "Generate media from your exact prompt. Add your own title and caption."}
                 </small>
                 <div className="cpLine">
-                  <small>Review cost before generation</small>
+                  <small>Check price with WaveSpeed before generating</small>
                   <button
                     type="button"
                     className="primary"
@@ -598,7 +604,8 @@ export function Composer(props: Props) {
                       (!job && !config.enabled) ||
                       uploading ||
                       !data.storage ||
-                      prompt.trim().length < 3
+                      ((needsPrompt || !!prompt.trim()) &&
+                        prompt.trim().length < 3)
                     }
                     onClick={() => (job ? void poll(job) : generatePreview())}
                   >

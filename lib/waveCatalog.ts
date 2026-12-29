@@ -62,13 +62,11 @@ const media = cached(async (): Promise<Entry[]> => {
       .toLowerCase()
       .replaceAll("_", "-");
     const kind =
-      /video$|video-(upscale|edit|effects?|generation|extension|enhancement|restoration)|lip-?sync|talking-head/.test(
+      /video$|^video-(?!to-)|^(digital-human|motion-control|lip-?sync|talking-head)$/.test(
         type,
       )
         ? "Video"
-        : /image$|image-(upscale|edit|effects?|generation|enhancement|restoration)|background-removal/.test(
-              type,
-            )
+        : /image$|^image-(?!to-)/.test(type)
           ? "Image"
           : "Other";
     const schema = endpoint?.request_schema;
