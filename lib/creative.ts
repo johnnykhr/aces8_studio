@@ -231,19 +231,3 @@ export const writers = [
   { id: "deepseek/deepseek-v4-pro-0813", label: "DeepSeek V4 Pro", cost: 20 },
   { id: "none", label: "Use my prompt without rewriting", cost: 0 },
 ] as const;
-export const renderers = [
-  { kind: "Image", id: "flux-dev", label: "FLUX Dev · 4:5", cost: 12 },
-  { kind: "Image", id: "flux-schnell", label: "FLUX Schnell · 4:5", cost: 3 },
-  {
-    kind: "Video",
-    id: "wan-2.2/t2v-480p",
-    label: "Wan 2.2 · 480p · 5s",
-    cost: 150,
-  },
-  {
-    kind: "Video",
-    id: "wan-2.2/t2v-720p",
-    label: "Wan 2.2 · 720p · 5s",
-    cost: 300,
-  },
-] as const;

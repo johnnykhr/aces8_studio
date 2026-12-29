@@ -1,5 +1,6 @@
 import { useDialog } from "./StudioDialogs";
-import { writers, renderers, usd } from "../lib/creative";
+import { ModelSettings, useModels } from "./ModelSettings";
+import { usd } from "../lib/creative";
 import { useRef, useState, useEffect } from "react";
 import { put } from "@vercel/blob/client";
 import {
@@ -71,13 +72,19 @@ export function Composer(props: Props) {
   const start = post ?? brief!;
   const [title, setTitle] = useState(start.title),
     [caption, setCaption] = useState(start.caption),
-    [selected, select] = useState<Channel[]>(start.channels),
+    [selected, select] = useState<Channel[]>(
+      post && !post.id ? ["Instagram", "Facebook"] : start.channels,
+    ),
     [file, attach] = useState(start.file),
-    [kind, format] = useState<Brief["kind"]>(brief?.kind ?? "Image"),
+    [kind, format] = useState<Brief["kind"]>(
+      brief?.kind ||
+        assetKind(data.files.find((f) => f.id === start.file)) ||
+        "Image",
+    ),
     [status, stage] = useState(post?.status ?? "Draft"),
     [date, plan] = useState(start.date),
-    [prompt, describe] = useState(brief?.prompt ?? ""),
-    [note, annotate] = useState(brief?.note ?? ""),
+    [prompt, describe] = useState(start.prompt ?? ""),
+    [note, annotate] = useState(start.note ?? ""),
     [library, browse] = useState(false),
     [query, search] = useState(""),
     [added, add] = useState<Asset[]>([]),
@@ -105,15 +112,13 @@ export function Composer(props: Props) {
   const limit = post ? 10000 : 4000;
   const showDialog = useDialog();
   const admin = data.user.role === "admin";
-  const [writerId, setWriter] = useState<string>(
-    admin ? writers[0].id : "none",
-  );
-  const [modelId, setModel] = useState("");
-  const models = renderers.filter((m) => m.kind === kind);
-  const model = models.find((m) => m.id === modelId) ?? models[0];
-  const writer = writers.find((w) => w.id === writerId)!;
-  const allowed = admin || (props.videoTester && kind === "Video");
-  const estimate = usd(writer.cost + model.cost);
+  const config = useModels(kind, admin);
+  const { writer, model } = config;
+  const allowed =
+    admin ||
+    ((config.list?.videoTester || props.videoTester) && kind === "Video");
+  const [quoting, quote] = useState(false);
+  const [outputs, setOutputs] = useState<Asset[]>([]);
   const [pending, waitFor] = useState(false),
     [message, say] = useState("");
   const [job, remember] = useState<{
@@ -136,7 +141,7 @@ export function Composer(props: Props) {
       mounted.current = false;
     };
   }, []);
-  const uploading = progress !== null || pending;
+  const uploading = progress !== null || pending || quoting;
   async function poll(draft: NonNullable<typeof job>) {
     if (running.current) return;
     running.current = true;
@@ -146,18 +151,21 @@ export function Composer(props: Props) {
       for (let step = 0; step < 60; step++) {
         if (step) await new Promise((done) => setTimeout(done, 5000));
         if (!mounted.current) return;
-        const { asset, status } = await api("preview-status", { id: draft.id });
+        const {
+          asset,
+          status,
+          extras = [],
+        } = await api("preview-status", { id: draft.id });
         if (asset) {
-          add((old) => [asset, ...old]);
+          setOutputs([asset, ...extras]);
+          add((old) => [asset, ...extras, ...old]);
           attach(asset.id);
           browse(false);
           showResult(draft);
           setTitle((old) => (old.trim() ? old : draft.title));
           setCaption((old) => (old.trim() ? old : draft.caption));
           remember(undefined);
-          say(
-            "Preview ready. Check the media and copy before sending to approval.",
-          );
+          say("Preview ready. Check the media and copy before saving.");
           return;
         }
         if (!["Pending", "Submitting"].includes(status)) {
@@ -176,16 +184,38 @@ export function Composer(props: Props) {
       waitFor(false);
     }
   }
-  function generatePreview() {
+  async function generatePreview() {
+    if (!model || !config.enabled || quoting) return;
+    const payload = {
+      id: crypto.randomUUID(),
+      model: model.id,
+      writer: writer.id,
+      prompt,
+      kind,
+      settings: config.settings,
+      options: config.options,
+    };
+    quote(true);
+    say("");
+    let estimate;
+    try {
+      estimate = await api("estimate", payload);
+    } catch (e) {
+      say((e as Error).message);
+      return;
+    } finally {
+      quote(false);
+    }
     showDialog({
       kind: "billing",
       title: "Generate a preview?",
       message:
-        "WaveSpeed will receive your text prompt. This uses account credits and saves the result in Media Library. Approval is a separate step.",
+        "WaveSpeed will receive your prompt, settings and any reference URLs. This uses account credits and saves the result in Media Library. Approval is a separate step.",
       details: [
         ["LLM", writer.label],
-        ["Media", model.label],
-        ["Estimated cost", "US" + estimate],
+        ["Media", model.id],
+        ["LLM allowance", "US" + usd(estimate.allowance)],
+        ["Estimated cost", "US" + usd(estimate.cost)],
       ],
       action: "Generate",
       accept: async () => {
@@ -195,17 +225,14 @@ export function Composer(props: Props) {
         report("");
         browse(false);
         say(
-          writer.cost
+          writer.id !== "none"
             ? "Writing copy and preparing media…"
             : "Submitting prompt…",
         );
         try {
           const draft = await api("preview", {
-            id: crypto.randomUUID(),
-            model: model.id,
-            writer: writer.id,
-            prompt,
-            kind,
+            ...payload,
+            cost: estimate.cost,
           });
           remember(draft);
           running.current = false;
@@ -223,7 +250,7 @@ export function Composer(props: Props) {
   const available = files.filter(
     (f) =>
       assetKind(f) &&
-      (!brief || assetKind(f) === kind) &&
+      assetKind(f) === kind &&
       (f.name + " " + f.folder)
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
@@ -250,7 +277,7 @@ export function Composer(props: Props) {
       return report(
         "Choose one JPG, PNG, WebP, MP4, MOV or WebM file up to 512 MB.",
       );
-    if (brief && type !== kind)
+    if (type !== kind)
       return report("Switch to " + type + " before uploading this file.");
     track(0);
     report("");
@@ -313,7 +340,8 @@ export function Composer(props: Props) {
         if (props.post)
           props.save({
             ...props.post,
-            ...Object.fromEntries(new FormData(e.currentTarget)),
+            prompt,
+            note,
             ...common,
             ...custom,
             yt,
@@ -327,7 +355,7 @@ export function Composer(props: Props) {
         <section className="cpMedia">
           <div className="cpLine">
             <strong>Media</strong>
-            {brief && (
+            {
               <div className="cpSwitch">
                 {(["Image", "Video"] as const).map((k) => (
                   <button
@@ -338,6 +366,8 @@ export function Composer(props: Props) {
                     onClick={() => {
                       if (k === kind) return;
                       format(k);
+                      config.pickMedia("");
+                      setOutputs([]);
                       say("");
                       showResult(undefined);
                       attach("");
@@ -354,18 +384,14 @@ export function Composer(props: Props) {
                   </button>
                 ))}
               </div>
-            )}
+            }
           </div>
           <input
             ref={picker}
             hidden
             type="file"
             accept={
-              brief
-                ? kind === "Video"
-                  ? ".mp4,.webm,.mov"
-                  : ".jpg,.jpeg,.webp,.png"
-                : ".jpg,.jpeg,.webp,.png,.mp4,.webm,.mov"
+              kind === "Video" ? ".mp4,.webm,.mov" : ".jpg,.jpeg,.webp,.png"
             }
             onChange={(e) => {
               if (e.target.files) void upload(e.target.files);
@@ -418,11 +444,7 @@ export function Composer(props: Props) {
                   <CloudUpload />
                 </span>
                 <strong>
-                  {brief
-                    ? kind === "Video"
-                      ? "Add a video"
-                      : "Add a photo"
-                    : "Add a photo or video"}
+                  {kind === "Video" ? "Add a video" : "Add a photo"}
                 </strong>
                 <small>
                   {data.storage
@@ -439,12 +461,8 @@ export function Composer(props: Props) {
                   </button>
                 )}
                 <small>
-                  {!brief
-                    ? "JPG, PNG, WebP, MP4, MOV, WebM"
-                    : kind === "Image"
-                      ? "JPG, PNG, WebP"
-                      : "MP4, MOV, WebM"}{" "}
-                  · 512 MB max
+                  {kind === "Image" ? "JPG, PNG, WebP" : "MP4, MOV, WebM"} · 512
+                  MB max
                 </small>
               </>
             )}
@@ -522,7 +540,23 @@ export function Composer(props: Props) {
                 : "First use in this queue."}
             </small>
           )}
-          {brief && (
+          {outputs.length > 1 && (
+            <div className="cpTools">
+              {outputs.map((o, i) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  disabled={uploading || !!job}
+                  aria-pressed={o.id === file}
+                  onClick={() => attach(o.id)}
+                >
+                  Output {i + 1}
+                  {o.id === file && <Check />}
+                </button>
+              ))}
+            </div>
+          )}
+          {
             <>
               <label>
                 <span>
@@ -531,8 +565,8 @@ export function Composer(props: Props) {
                 <textarea
                   placeholder="Describe the scene, lighting and camera angle…"
                   rows={4}
-                  required={!file}
-                  minLength={3}
+                  required={!!brief && !file}
+                  minLength={brief && !file ? 3 : undefined}
                   maxLength={2500}
                   value={prompt}
                   disabled={pending || !!job}
@@ -540,50 +574,28 @@ export function Composer(props: Props) {
                 />
               </label>
               <div className="cpGenerate">
-                <div className="cpModels">
-                  <label>
-                    LLM model
-                    <select
-                      disabled={!admin || uploading || !!job}
-                      value={writer.id}
-                      onChange={(e) => setWriter(e.target.value)}
-                    >
-                      {writers.map((w) => (
-                        <option key={w.id} value={w.id}>
-                          {w.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    {kind} model
-                    <select
-                      disabled={!allowed || uploading || !!job}
-                      value={model.id}
-                      onChange={(e) => setModel(e.target.value)}
-                    >
-                      {models.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
+                <ModelSettings
+                  key={kind}
+                  kind={kind}
+                  state={config}
+                  admin={admin}
+                  locked={uploading || !!job}
+                />
                 <small>
                   {!allowed
                     ? "An Owner or Admin can generate previews."
-                    : writer.cost
+                    : writer.id !== "none"
                       ? "The LLM refines your prompt and suggests a title and caption. Existing text stays in place."
                       : "Generate media from your exact prompt. Add your own title and caption."}
                 </small>
                 <div className="cpLine">
-                  <small>Est. US{estimate} per preview</small>
+                  <small>Review cost before generation</small>
                   <button
                     type="button"
                     className="primary"
                     disabled={
                       !allowed ||
+                      (!job && !config.enabled) ||
                       uploading ||
                       !data.storage ||
                       prompt.trim().length < 3
@@ -591,17 +603,19 @@ export function Composer(props: Props) {
                     onClick={() => (job ? void poll(job) : generatePreview())}
                   >
                     <Sparkles />
-                    {pending
-                      ? "Generating…"
-                      : job
-                        ? "Check preview"
-                        : result
-                          ? "Generate again"
-                          : "Generate"}
+                    {quoting
+                      ? "Checking cost…"
+                      : pending
+                        ? "Generating…"
+                        : job
+                          ? "Check preview"
+                          : result
+                            ? "Generate again"
+                            : "Generate"}
                   </button>
                 </div>
                 {message && <small role="status">{message}</small>}
-                {result && file === result.id && (
+                {result && outputs.some((o) => o.id === file) && (
                   <details open>
                     <summary>Preview details</summary>
                     <p>{result.prompt}</p>
@@ -627,13 +641,13 @@ export function Composer(props: Props) {
                 )}
               </div>
             </>
-          )}
+          }
         </section>
         <section className="cpFields">
           <strong>Post to</strong>
           <div className="cpNetworks">
             {channels
-              .filter((c) => !brief || kind === "Video" || c !== "YouTube")
+              .filter((c) => kind === "Video" || c !== "YouTube")
               .map((c) => (
                 <button
                   key={c}
@@ -754,51 +768,7 @@ export function Composer(props: Props) {
                 : "Confirm the final date and time during approval."}
             </small>
           </div>
-          {post ? (
-            <details>
-              <summary>Campaign, cover and links</summary>
-              <div className="pair">
-                <label>
-                  Campaign
-                  <input name="campaign" defaultValue={post.campaign} />
-                </label>
-                <label>
-                  Cover
-                  <select name="art" defaultValue={post.art}>
-                    {[
-                      "Brand logo",
-                      "Car meet",
-                      "Private jet",
-                      "Nightclub",
-                      "Beach club",
-                    ].map((s, i) => (
-                      <option key={s} value={i ? String(i - 1) : ""}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <label>
-                Google Drive link
-                <input
-                  type="url"
-                  name="drive"
-                  pattern="https://.*"
-                  defaultValue={post.drive}
-                />
-              </label>
-              <label>
-                Published link
-                <input
-                  type="url"
-                  name="url"
-                  pattern="https://.*"
-                  defaultValue={post.url}
-                />
-              </label>
-            </details>
-          ) : (
+          {
             <label>
               Rights and production notes
               <input
@@ -808,7 +778,7 @@ export function Composer(props: Props) {
                 onChange={(e) => annotate(e.target.value)}
               />
             </label>
-          )}
+          }
         </section>
       </div>
       <div className="cpFooter">

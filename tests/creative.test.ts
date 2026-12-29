@@ -259,13 +259,69 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
     assert.equal(finished.state, "Review");
     assert.equal(finished.caption, "Coastal light");
     assert.ok(finished.file);
+    const provider = global.fetch;
+    global.fetch = async (url, init) => {
+      if (String(url).endsWith("/v1/models"))
+        return Response.json({
+          data: [
+            {
+              id: "deepseek/deepseek-v4-flash",
+              supported_parameters: ["temperature"],
+            },
+          ],
+        });
+      if (String(url).endsWith("/v3/models"))
+        return Response.json({
+          data: [
+            "wavespeed-ai/wan-2.2/t2v-720p",
+            "wavespeed-ai/flux-schnell",
+          ].map((model_id, i) => ({
+            model_id,
+            type: i ? "text-to-image" : "text-to-video",
+            api_schema: {
+              api_schemas: [
+                {
+                  type: "model_run",
+                  method: "POST",
+                  api_path: "/api/v3/" + model_id,
+                  request_schema: {
+                    properties: {
+                      prompt: { type: "string" },
+                      duration: { type: "integer", enum: [5, 8] },
+                      size: { type: "string" },
+                      num_images: { type: "integer" },
+                    },
+                    required: ["prompt"],
+                  },
+                },
+              ],
+            },
+          })),
+        });
+      if (String(url).endsWith("/model/price"))
+        return Response.json({ data: { discounted_price: 0.3 } });
+      if (String(url).includes("t2v-720p"))
+        assert.equal(JSON.parse(String(init?.body)).duration, 8);
+      return provider(url, init);
+    };
+    assert.equal((await call("models", {})).models.length, 2);
     const preview = {
       id: randomUUID(),
-      model: "wan-2.2/t2v-720p",
+      model: "wavespeed-ai/wan-2.2/t2v-720p",
+      cost: 310,
+      settings: { duration: 8, size: "720*1280" },
+      options: { temperature: 0.2 },
       writer: "deepseek/deepseek-v4-flash",
       prompt: "The Sarawak coast",
       kind: "Video",
     };
+    assert.equal((await call("estimate", preview)).cost, 310);
+    assert.equal((await call("preview", { ...preview, cost: 1 })).status, 400);
+    assert.equal(
+      (await call("estimate", { ...preview, settings: { duration: 11 } }))
+        .status,
+      400,
+    );
     const before = (await call("creative")).items.length;
     for (const role of ["manager", "viewer"])
       assert.equal((await call("preview", preview, role)).status, 403);
@@ -300,6 +356,8 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
     assert.equal(deliveries.length, 0);
     global.fetch = async (url, init) => {
       if (init?.method === "POST") {
+        if (String(url).endsWith("/model/price"))
+          return Response.json({ data: { price: 0.006 } });
         assert.match(String(url), /flux-schnell/);
         assert.equal(JSON.parse(String(init.body)).prompt, preview.prompt);
         return Response.json({ data: { id: "image" } });
@@ -308,7 +366,10 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
         return Response.json({
           data: {
             status: "completed",
-            outputs: ["https://cdn.wavespeed.ai/test.png"],
+            outputs: [
+              "https://cdn.wavespeed.ai/test.png",
+              "https://cdn.wavespeed.ai/test2.png",
+            ],
           },
         });
       return new Response(Buffer.from("89504e470d0a1a0a", "hex"));
@@ -318,10 +379,17 @@ test("daily planning, spending, review and calendar boundaries", async (t) => {
       id: randomUUID(),
       writer: "none",
       kind: "Image",
-      model: "flux-schnell",
+      model: "wavespeed-ai/flux-schnell",
+      cost: 6,
+      settings: { num_images: 2 },
+      options: {},
     };
     assert.equal((await call("preview", image)).status, 200);
     await collect(async () => {}, undefined, image.id);
+    assert.equal(
+      (await call("preview-status", { id: image.id })).extras.length,
+      1,
+    );
     assert.equal(
       (await call("preview-status", { id: image.id })).asset.ext,
       "png",

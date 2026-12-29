@@ -25,6 +25,8 @@ export const post = z
     channels: z.array(z.enum(channels)).min(1).max(3),
     date: z.string().regex(/^$|^\d{4}-\d\d-\d\dT\d\d:\d\d$/),
     status: z.enum(stages),
+    prompt: z.string().max(2500).optional(),
+    note: z.string().max(500).optional(),
     campaign: text.default(""),
     caption: text.default(""),
     art: z.coerce

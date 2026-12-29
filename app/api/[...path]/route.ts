@@ -1,3 +1,4 @@
+import { catalog, settingsFor, previewConfig } from "../../../lib/waveCatalog";
 import { playback } from "../../../lib/playback";
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
@@ -306,7 +307,14 @@ async function route(req: NextRequest) {
       });
     }
     if (!write || user.role === "viewer") return fail("Read-only access", 403);
-    if (path === "preview" || path === "preview-status") {
+    if (path === "models") return json({ ...(await catalog()), videoTester });
+    if (path === "model-settings")
+      return json(await settingsFor(z.string().parse(b.model)));
+    if (
+      path === "preview" ||
+      path === "preview-status" ||
+      path === "estimate"
+    ) {
       if (user.role !== "admin" && !videoTester)
         return fail("Admin required", 403);
       const id = z.uuid().parse(b.id);
@@ -324,7 +332,41 @@ async function route(req: NextRequest) {
         caption: "",
         note: "",
       });
-      return json(await startPreview(user.id, id, seed, b.writer, b.model));
+      if (
+        videoTester &&
+        (![
+          "wavespeed-ai/wan-2.2/t2v-480p",
+          "wavespeed-ai/wan-2.2/t2v-720p",
+        ].includes(b.model) ||
+          Number(b.settings?.duration ?? 5) !== 5)
+      )
+        return fail(
+          "Video testing is limited to five-second Wan previews.",
+          403,
+        );
+      if (path === "estimate") {
+        const { cost, allowance } = await previewConfig(
+          seed.kind,
+          seed.prompt,
+          b.model,
+          b.writer,
+          b.settings,
+          b.options,
+        );
+        return json({ cost, allowance });
+      }
+      return json(
+        await startPreview(
+          user.id,
+          id,
+          seed,
+          b.writer,
+          b.model,
+          b.settings,
+          b.options,
+          b.cost,
+        ),
+      );
     }
     if (path === "creative") {
       if (

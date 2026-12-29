@@ -427,3 +427,65 @@ body dialog#editor:has(.cp) {
   font-weight: 600;
   color: #1c4679;
 }
+.cp .cpSetup,
+.cpPickerField,
+.cpParams {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.cp .cpSetup {
+  font-size: 13px;
+}
+.cpPickerField {
+  gap: 5px;
+}
+.cp .cpSetup button {
+  color: #235598;
+  background: white;
+  padding: 6px 10px;
+}
+.cp .cpSetup select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.cpParams {
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+  align-items: start;
+}
+.cpParams label {
+  overflow-wrap: anywhere;
+}
+.cpParams .cpWide {
+  grid-column: 1/-1;
+}
+.cpSetup summary {
+  margin-bottom: 10px;
+}
+.cpParams small {
+  max-height: 5.9em;
+  overflow: auto;
+}
+.cpGenerate .cpSetup .cpLine {
+  margin-top: 4px;
+  border-top: 1px solid #ceddee;
+  padding-top: 10px;
+}
+.cpGenerate .cpSetup input,
+.cpGenerate .cpSetup select {
+  font-size: 13px;
+  padding: 9px;
+}
+.cpGrid .cpFields {
+  align-self: start;
+}
+@container (min-width:761px) {
+  .cpGrid .cpFields {
+    position: sticky;
+    top: 14px;
+  }
+}
